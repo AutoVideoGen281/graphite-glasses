@@ -72,7 +72,19 @@ class PhoneLink(
     fun receive(bytes: ByteArray) {
         if (!online) return
         val m = Message.parse(bytes) ?: return
-        if (turn == 0 && (m.type == Message.VOICE || m.type == Message.END) && isNewer(m.turn)) {
+        // Recover from lost PLAYED or CANCEL. Keep the pending write slot
+        // occupied until its callback drains, just like the iPhone link.
+        val startsTurn = m.n == 0 && when (m.type) {
+            Message.VOICE -> m.k < 800 && (m.body[2].toInt() and 255) < 89 &&
+                (m.body[82].toInt() and 255) < 16
+            Message.END -> m.k in 1..800
+            else -> false
+        }
+        if (startsTurn && isNewer(m.turn)) {
+            if (turn != 0) {
+                endTurn()
+                report(Event.CANCELED)
+            }
             turn = m.turn
             recent = m.turn
         }
