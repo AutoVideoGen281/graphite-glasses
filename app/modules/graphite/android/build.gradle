@@ -1,0 +1,25 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.graphiteglasses'
+version = '0.1.0'
+
+android {
+  namespace "com.graphiteglasses.phone"
+  defaultConfig {
+    minSdkVersion 33
+    versionCode 1
+    versionName "0.1.0"
+  }
+  // src/main/link is shared with the small test app in /android.
+  sourceSets { main { java.srcDirs += ['src/main/link', 'src/main/kotlin'] } }
+  testOptions { unitTests.all { systemProperty "graphite.tests", file("../tests").path } }
+}
+
+dependencies {
+  implementation "androidx.browser:browser:1.9.0"
+  testImplementation "junit:junit:4.13.2"
+  testImplementation "org.json:json:20250517"
+}

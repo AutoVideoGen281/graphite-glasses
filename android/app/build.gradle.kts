@@ -20,6 +20,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true }
+    // The glasses link is shared with the real app.
+    sourceSets["main"].kotlin.directories.add("../../app/modules/graphite/android/src/main/link")
 }
 
 kotlin { jvmToolchain(17) }

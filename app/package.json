@@ -1,0 +1,33 @@
+{
+  "name": "graphite",
+  "version": "0.1.0",
+  "main": "index.ts",
+  "dependencies": {
+    "@expo-google-fonts/geist": "^0.4.2",
+    "expo": "~58.1.4",
+    "expo-blur": "~58.0.7",
+    "expo-build-properties": "~58.0.12",
+    "expo-font": "~58.0.12",
+    "expo-linear-gradient": "~58.0.4",
+    "expo-splash-screen": "~58.0.15",
+    "expo-status-bar": "~58.0.6",
+    "expo-system-ui": "~58.0.7",
+    "expo-video": "~58.0.14",
+    "react": "19.3.0",
+    "react-native": "0.88.2",
+    "react-native-safe-area-context": "~5.11.1",
+    "react-native-svg": "15.16.0"
+  },
+  "devDependencies": {
+    "@types/react": "~19.3.0",
+    "typescript": "~6.0.3"
+  },
+  "scripts": {
+    "start": "expo start",
+    "ios": "expo run:ios --device",
+    "android": "expo run:android --device",
+    "types": "tsc --noEmit"
+  },
+  "private": true,
+  "license": "MIT"
+}

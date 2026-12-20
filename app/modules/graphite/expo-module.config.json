@@ -1,0 +1,5 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": { "modules": ["GraphiteModule"] },
+  "android": { "modules": ["com.graphiteglasses.phone.GraphiteModule"] }
+}

@@ -6,12 +6,13 @@
 	objects = {
 		A10000000000000000000001 /* Graphite.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Graphite.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000002 /* Graphite */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Graphite; sourceTree = "<group>"; };
+		A10000000000000000000012 /* Link */ = {isa = PBXFileSystemSynchronizedRootGroup; name = Link; path = "../app/modules/graphite/ios/Link"; sourceTree = "<group>"; };
 		A10000000000000000000003 /* lukas-kit */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (A10000000000000000000011); name = "lukas-kit"; path = "../lukas-kit/Sources"; sourceTree = "<group>"; };
 		A10000000000000000000011 = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (BenchCentral.swift, BenchTurnFence.swift); target = A10000000000000000000009; };
 		A10000000000000000000004 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		A10000000000000000000005 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		A10000000000000000000006 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
-		A10000000000000000000007 = {isa = PBXGroup; children = (A10000000000000000000002, A10000000000000000000003, A10000000000000000000008); sourceTree = "<group>"; };
+		A10000000000000000000007 = {isa = PBXGroup; children = (A10000000000000000000002, A10000000000000000000012, A10000000000000000000003, A10000000000000000000008); sourceTree = "<group>"; };
 		A10000000000000000000008 /* Products */ = {isa = PBXGroup; children = (A10000000000000000000001); name = Products; sourceTree = "<group>"; };
 		A10000000000000000000009 /* Graphite */ = {
 			isa = PBXNativeTarget;
@@ -19,7 +20,7 @@
 			buildPhases = (A10000000000000000000005, A10000000000000000000004, A10000000000000000000006);
 			buildRules = ();
 			dependencies = ();
-			fileSystemSynchronizedGroups = (A10000000000000000000002, A10000000000000000000003);
+			fileSystemSynchronizedGroups = (A10000000000000000000002, A10000000000000000000012, A10000000000000000000003);
 			name = Graphite;
 			productName = Graphite;
 			productReference = A10000000000000000000001;
