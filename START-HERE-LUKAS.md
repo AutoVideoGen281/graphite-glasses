@@ -4,7 +4,7 @@ We are building AI glasses that work with a phone. The glasses listen and speak,
 
 ## Read these first
 
-1. [AI glasses blueprint](AI%20glasses%20blueprint.pdf): the whole product in five pages. It is the plan, so where it differs from the code or your board, tell us and we'll update it.
+1. The AI glasses blueprint: the whole product in five pages. It isn't public, so Michel sends you the PDF. It is the plan, so where it differs from the code or your board, tell us and we'll update it. Please don't add it to this project.
 2. [How the phone and the glasses talk](protocol/BLUETOOTH.md): every Bluetooth message, the rules when something goes wrong, and the speeds we measured. The board has to follow this page.
 3. [README](README.md): what is in each folder and how to run it.
 

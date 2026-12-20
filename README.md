@@ -2,7 +2,7 @@
 
 AI glasses that work with your phone. The phone does the AI work; the glasses listen, see and speak.
 
-Working on the board? Read [Start here, Lukas](START-HERE-LUKAS.md) first. The whole product plan is in the [blueprint](AI%20glasses%20blueprint.pdf).
+Working on the board? Read [Start here, Lukas](START-HERE-LUKAS.md) first.
 
 | Folder | What it is | Who |
 |---|---|---|
@@ -16,6 +16,13 @@ Working on the board? Read [Start here, Lukas](START-HERE-LUKAS.md) first. The w
 ## What works now
 
 One small test: hold and release the button, and the glasses say "Graphite is ready". The sound is a recording. There is no AI, camera or wake word yet, and no real board has been tested. Both apps work over real Bluetooth with the pretend glasses, also with the phone locked.
+
+## How the apps are built
+
+This is the plan. Today there are two small native test apps.
+
+- **Screens:** React Native, made once for both phones.
+- **Everything that must work while the phone is locked:** Swift on iPhone and Kotlin on Android. That is the glasses link, the ChatGPT request, and turning speech into text and back.
 
 ## Tools to install first
 
@@ -70,5 +77,9 @@ For an iPhone, use `manual speed locked` instead. Connect from the phone when it
 - On both phones, reconnect by itself when the app opens. On iPhone, also let iOS wake the app after closing it to free memory.
 - Add the firmware and confirm the open points in `protocol/BLUETOOTH.md`.
 - Spoken AI answers instead of the recording. People sign in with their own ChatGPT account, and their Plus or Pro plan covers the questions. Speech to text and text to speech run on the phone. There is no server of our own.
-- Real app screens.
+- Real app screens in React Native, on top of the native parts we have now.
 - Photo editing comes later. It needs a paid OpenAI key, which must never be inside the apps or this repo.
+
+## Licence
+
+[MIT](LICENSE). You can use, change and share this code, as long as you keep the licence text with it.
