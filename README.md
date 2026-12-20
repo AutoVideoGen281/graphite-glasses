@@ -2,6 +2,8 @@
 
 AI glasses that work with your phone. The phone does the AI work; the glasses listen, see and speak.
 
+Working on the board? Read [Start here, Lukas](START-HERE-LUKAS.md) first. The whole product plan is in the [blueprint](AI%20glasses%20blueprint.pdf).
+
 | Folder | What it is | Who |
 |---|---|---|
 | `ios` | iPhone app | Michel |
@@ -14,6 +16,17 @@ AI glasses that work with your phone. The phone does the AI work; the glasses li
 ## What works now
 
 One small test: hold and release the button, and the glasses say "Graphite is ready". The sound is a recording. There is no AI, camera or wake word yet, and no real board has been tested. Both apps work over real Bluetooth with the pretend glasses, also with the phone locked.
+
+## Tools to install first
+
+| To do this | You need |
+|---|---|
+| Run the pretend glasses | A Mac with an Apple chip, macOS 14 or newer, and Xcode |
+| Build the iPhone app | Xcode, an Apple ID (free is enough), and an iPhone with iOS 17 or newer |
+| Build the Android app | Android Studio with Android SDK 37.1, Java 17, and a phone with Android 13 or newer |
+| Run the phone tests | The pretend glasses and a phone with the app. Python 3 comes with Xcode |
+
+We built everything with Xcode 27.1 on macOS 26. Gradle, which builds the Android app, downloads itself the first time.
 
 ## Try it without a board
 
@@ -56,4 +69,6 @@ For an iPhone, use `manual speed locked` instead. Connect from the phone when it
 - Test lost connections on the iPhone. Speed and a locked phone are tested.
 - On both phones, reconnect by itself when the app opens. On iPhone, also let iOS wake the app after closing it to free memory.
 - Add the firmware and confirm the open points in `protocol/BLUETOOTH.md`.
-- Real app screens, and spoken AI answers instead of the recording. The AI key must stay on a server, never inside the apps or this repo.
+- Spoken AI answers instead of the recording. People sign in with their own ChatGPT account, and their Plus or Pro plan covers the questions. Speech to text and text to speech run on the phone. There is no server of our own.
+- Real app screens.
+- Photo editing comes later. It needs a paid OpenAI key, which must never be inside the apps or this repo.
