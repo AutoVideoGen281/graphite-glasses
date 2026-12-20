@@ -20,7 +20,7 @@ Working on the board? Read [Start here, Lukas](START-HERE-LUKAS.md) first.
 
 **The small test apps** do one thing: hold and release the button, and the glasses say "Graphite is ready". The sound is a recording.
 
-There is no camera, speech or wake word yet, and no real board has been tested. Everything runs with the pretend glasses.
+There is no camera, speech or wake word yet, and no real board has been tested. The Mac simulator and the [A8 host integration suite](firmware/README.md) exercise different parts of that path.
 
 ## How the apps are built
 
@@ -98,7 +98,7 @@ For an iPhone, use `manual speed locked` instead. Connect from the phone when it
 
 - Test lost connections on the iPhone. Speed and a locked phone are tested.
 - On iPhone, let iOS wake the app after closing it to free memory.
-- Add the firmware and confirm the open points in `protocol/BLUETOOTH.md`.
+- Verify the [A8 voice bench](firmware/README.md) on a matching board and measure locked-phone acoustic latency.
 - Spoken AI answers instead of the recording. Speech to text and text to speech run on the phone.
 - Real battery level and photos from the glasses.
 - Photo editing comes later. It needs a paid OpenAI key, which must never be inside the apps or this repo.

@@ -12,22 +12,17 @@ We are building AI glasses that work with a phone. The glasses listen and speak,
 
 - The iPhone and Android apps connect over real Bluetooth and play a recorded reply, also with the phone locked.
 - We tested them with "pretend glasses", a Mac program that acts as the glasses. No real board has been tested.
-- There is no AI, camera or wake word yet.
+- The main app supports typed chat. The glasses voice bench still uses a recording and has no camera or wake word.
 
 We kept your phone kit, revision 1.2.1, unchanged in `lukas-kit`. The iPhone app and the Mac program use its message and sound code. The Bluetooth connection is our own, and the Android app is a new version in Kotlin that produces exactly the same bytes as your kit.
 
-## What we need from you
+## Firmware answers for Michel
 
-1. **The board's code**, in `firmware`. Please send the version that matches kit 1.2.1.
-2. **The exact board name**, and how the button, microphone and speaker are wired.
-3. **Fast replies.** The characteristic the phone writes to (`4fee8402-…`) must allow "write without response" as well as normal writes. On the S25 Ultra this cut the reply from 5.87 to 1.28 seconds.
-4. **The voice sent while the person is still talking**, not after they let go of the button. After 8 seconds of talking, sending it all at the end takes 4 to 5 seconds.
-
-Please also answer these, so we can finish the Bluetooth page:
-
-- How do message types 15 and 19 differ?
-- Does the sound start before every piece of the reply has arrived?
-- Is the board you have an ESP32-S3? The blueprint suggests the ESP32-S31 for the final glasses.
+- The [A8 firmware and proposed wiring](firmware/README.md) target ESP32-S3-PICO-1-N8R8. We have no physical board yet. The ESP32-S31 idea remains separate.
+- The microphone sends one audio block at a time while held. The reply characteristic supports both normal and unacknowledged writes.
+- Type 19 requests intermediate gaps during download. Type 15 requests remaining pieces after a lull, including a missing last piece. Both use the same bit mask.
+- Release queues playback. With enough contiguous audio the board starts before the whole answer arrives. It never starts while the original press is held.
+- The [host tests](firmware/tests/run.sh) run the sketch against both native phone links. The kit remains unchanged. A newer valid recording can recover from a dropped end or cancel notification.
 
 ## The first test with a real board
 

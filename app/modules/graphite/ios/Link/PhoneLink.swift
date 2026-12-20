@@ -67,7 +67,16 @@ final class PhoneLink {
 
     func receive(_ data: Data) {
         guard online, let m = G4.Frame(data) else { return }
-        if turn == 0, m.kind == 1 || m.kind == 10, isNewer(m.id) {
+        // A lost PLAYED or CANCEL notification must not block the next press.
+        // Keep any pending write occupied until its callback drains.
+        let startsTurn = m.n == 0 && (
+            (m.kind == 1 && m.k < 800 && m.body[2] < 89 && m.body[82] < 16)
+            || (m.kind == 10 && (1...800).contains(m.k)))
+        if startsTurn, isNewer(m.id) {
+            if turn != 0 {
+                endTurn()
+                report(.canceled)
+            }
             turn = m.id
             recent = m.id
             input = G4.Input(id: m.id)

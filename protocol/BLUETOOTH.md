@@ -2,7 +2,7 @@
 
 Both sides follow this page. If one side needs a change, change this page first, then the code.
 
-It is written from the phone code in `lukas-kit` (revision 1.2.1). Lines marked **to confirm** are not visible in that code, so Lukas should check them against the firmware.
+The A8 voice bench uses the revision 1.2.1 codec. The packet layout and UUIDs are unchanged. These are source-level rules. Radio and speaker behavior still need a board test.
 
 ## Connection
 
@@ -24,7 +24,7 @@ Numbers are little-endian.
 |---|---|
 | 0 | Always 4 |
 | 1 | Message type, below |
-| 2 to 5 | Turn number. Goes up by one for each press, never 0 |
+| 2 to 5 | Turn number. Advances for each recording, skips 0 and wraps after 0xffffffff |
 | 6 to 7 | `k`, the piece number |
 | 8 to 9 | `n`, the total |
 | 10 to 92 | Content, 83 bytes, zero filled |
@@ -42,7 +42,7 @@ Numbers are little-endian.
 | 12 | Phone | "Photo piece `k` is missing, send it again" |
 | 13 | Phone | "I have everything" |
 | 14 | Glasses | "Ready for the reply." Repeated until the first piece arrives |
-| 15, 19 | Glasses | "These reply pieces are missing." `n` is the total. If the first content bit is 0, only piece `k` is missing. Otherwise bit `i` means piece `k + i` is missing. **To confirm:** how 15 and 19 differ |
+| 15, 19 | Glasses | "These reply pieces are missing." `n` is the total. If the first content bit is 0, only piece `k` is missing. Otherwise bit `i` means piece `k + i` is missing. Type 19 requests gaps below the highest received piece while data is arriving. Type 15 requests any remaining gaps, including the tail, after a lull |
 | 17 | Glasses | "I finished playing" |
 | 18 | Either | "Cancel this turn" |
 
@@ -54,20 +54,22 @@ Numbers are little-endian.
 
 ## One turn
 
-1. The wearer holds and releases the button.
-2. The glasses send the voice (type 1), then type 10.
+1. The wearer holds the button. The A8 firmware debounces the press, waits for a hold and discards the first eight microphone blocks.
+2. The board streams type 1 while held, then sends type 10 on release or at the 800-block cap. The Mac simulator instead sends audio after release. Short recordings below 15 blocks are canceled.
 3. The phone asks for anything missing (11), then says it has everything (13).
 4. The glasses say they are ready (14).
 5. The phone sends the reply (3) and resends missing pieces when asked (15 or 19).
-6. The glasses play it and say they are done (17). **To confirm:** whether playing starts before every piece has arrived.
+6. The glasses play it and say they are done (17). A8 queues playback on release, without a second tap. Even at the cap it waits for release. It can start with at least 65 contiguous blocks, no known gap and enough estimated buffer for the rest. Shorter answers wait for completion. A missing block pauses further output until repaired. Type 17 marks the end of the firmware playback routine, not a measured acoustic event.
 
 ## Rules when something goes wrong
 
 - The phone sends one message at a time.
-- Every message is confirmed by Bluetooth, except most reply pieces (type 3): there, only every 20th piece and the last one are. **To confirm:** the firmware must allow "write without response". If it doesn't, the phone confirms every piece, which works but is slow.
+- The phone requests write responses for control and repair writes. On the fast path, sequential type 3 writes request a response only for every twentieth piece and the final piece. Board notifications are unacknowledged. The A8 write characteristic advertises both modes. Confirm support on real hardware before relying on the fast path.
 - If the connection drops, that turn is over. An old reply never plays later. Only a new press starts a new turn.
 - If a message isn't confirmed within 3 seconds, the phone disconnects and waits for the person to connect again.
-- Messages from a turn that has ended are ignored.
+- A local cancellation, short recording, device error or timeout after the first audio notification should send type 18 when the link is usable. An incoming cancel is not echoed.
+- A newer valid voice block or voice-only end marker supersedes an unfinished turn on the same connection. This recovers when the final 17 or 18 notification was lost. Clear old queued data but keep any outstanding write slot occupied until its callback drains. Compare IDs modulo 2^32 with a forward distance strictly below 2^31. Never revive an equal or older ended turn.
+- An additional debounced press during upload, reply download or playback cancels. After cancel the user must release and press again to begin a fresh turn.
 
 ## Measured speed
 
