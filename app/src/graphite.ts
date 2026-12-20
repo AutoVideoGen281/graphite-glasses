@@ -19,6 +19,10 @@ declare class GraphiteModule extends NativeModule<{ glasses: (g: Glasses) => voi
   setSetUp(done: boolean): void;
   look(): Choice;
   setLook(look: Choice): void;
+  chats(): string;
+  saveChats(json: string): void;
+  /** iPhone: light, dark or system. Android: light or dark. */
+  setIcon(look: string): void;
   signIn(): Promise<Account>;
   cancelSignIn(): void;
   signOut(): Promise<boolean>;

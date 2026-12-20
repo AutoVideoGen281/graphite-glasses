@@ -17,6 +17,10 @@
           "bluetooth-central"
         ],
         "ITSAppUsesNonExemptEncryption": false
+      },
+      "icon": {
+        "light": "./assets/icon-light.png",
+        "dark": "./assets/icon.png"
       }
     },
     "android": {
@@ -57,7 +61,8 @@
             "deploymentTarget": "17.0"
           }
         }
-      ]
+      ],
+      "./plugins/icons"
     ]
   }
 }

@@ -7,7 +7,7 @@ import { USAGE } from './graphite';
 import { BAR, Busy, Button, ChatGPTLogo, FadeIn, Frost, Icon, RoundButton, Text, TextButton, type, useFit, useLook } from './look';
 import { Chat, Turn } from './useChat';
 
-export function ChatScreen({ chat, onBack }: { chat: Chat; onBack: () => void }) {
+export function ChatScreen({ chat, onBack, onChats }: { chat: Chat; onBack: () => void; onChats: () => void }) {
   const l = useLook();
   const { top, bottom } = useFit();
   const [text, setText] = useState('');
@@ -79,7 +79,10 @@ export function ChatScreen({ chat, onBack }: { chat: Chat; onBack: () => void })
 
       <LinearGradient pointerEvents="none" colors={[l.bg, l.clear]} locations={[0.55, 1]} style={{ position: 'absolute', left: 0, right: 0, top: 0, height: top + 76 }} />
       <View style={{ position: 'absolute', left: 16, top: top + 4 }}><RoundButton label="Back" onPress={() => { Keyboard.dismiss(); onBack(); }}><Icon name="back" /></RoundButton></View>
-      {chat.turns.length > 0 && <View style={{ position: 'absolute', right: 16, top: top + 4 }}><RoundButton label="New chat" onPress={chat.clear}><Icon name="new" /></RoundButton></View>}
+      <View style={{ position: 'absolute', right: 16, top: top + 4, flexDirection: 'row', gap: 10 }}>
+        {chat.chats.length > 0 && <RoundButton label="Chats" onPress={() => { Keyboard.dismiss(); onChats(); }}><Icon name="chats" /></RoundButton>}
+        {chat.turns.length > 0 && <RoundButton label="New chat" onPress={() => { chat.clear(); setText(''); }}><Icon name="new" /></RoundButton>}
+      </View>
     </KeyboardAvoidingView>
   );
 }

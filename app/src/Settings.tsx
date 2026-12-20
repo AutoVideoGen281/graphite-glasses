@@ -1,10 +1,10 @@
 import { ReactNode, useEffect, useRef, useState } from 'react';
-import { Alert, Animated, Appearance, Easing, Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, Animated, Appearance, Easing, Linking, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
 import { refreshAccount, useAccount, useConnect } from './account';
 import { Choice, Graphite, USAGE } from './graphite';
-import { BAR, Busy, Button, ChatGPTLogo, FadeIn, Frost, Icon, IconName, RoundButton, Text, Title, useFit, useLook } from './look';
+import { Busy, Button, ChatGPTLogo, FadeIn, Icon, IconName, RoundButton, Text, Title, useFit, useLook } from './look';
 import { useGlasses } from './Pairing';
 import { charge, chargeLength, panel } from './shapes';
 
@@ -47,33 +47,25 @@ export function Settings({ onBack, onSetUp, onSignedOut }: { onBack: () => void;
           </FadeIn>
         </View>
 
-        <View style={{ minHeight: BAR, marginHorizontal: 20, marginTop: 22 }}>
-          {account && <FadeIn key={waiting ? 'waiting' : on ? 'on' : 'off'} ms={280}>
-            {waiting ? <Busy title="Waiting" onCancel={cancel} />
-              : on ? (
-                <View style={{ flexDirection: 'row', gap: 10 }}>
-                  <Soft title="Manage usage" onPress={() => Linking.openURL(USAGE)} />
-                  <Soft title="Sign out" onPress={signOut} />
-                </View>
-              ) : <Button logo title="Continue with ChatGPT" onPress={() => { setNote(undefined); connect(); }} />}
-          </FadeIn>}
-        </View>
+        {account && <FadeIn key={waiting ? 'waiting' : on ? 'on' : 'off'} ms={280} style={{ marginTop: on ? 10 : 22 }}>
+          {waiting ? <View style={{ marginHorizontal: 20 }}><Busy title="Waiting" onCancel={cancel} /></View>
+            : on ? (
+              <Section>
+                <Row title="Manage usage" onPress={() => Linking.openURL(USAGE)} end={<Icon name="out" size={20} color={l.mute} />} role="link" />
+                <Row title="Sign out" onPress={signOut} />
+              </Section>
+            ) : <View style={{ marginHorizontal: 20 }}><Button logo title="Continue with ChatGPT" onPress={() => { setNote(undefined); connect(); }} /></View>}
+        </FadeIn>}
 
-        <View style={{ paddingHorizontal: 20, marginTop: 44, gap: 14 }}>
-          <Text accessibilityRole="header" size={17} weight={500} style={{ marginLeft: 4 }}>Appearance</Text>
-          <AppearanceSwitch />
-        </View>
+        <Section title="Appearance">
+          <AppearanceRows />
+        </Section>
 
-        <View style={styles.glasses}>
-          <View style={{ flex: 1, gap: 2 }}>
-            <Text accessibilityRole="header" size={17} weight={500}>Glasses</Text>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <View style={{ width: 8, height: 8, borderRadius: 4, borderWidth: 1.5, borderColor: glasses.state === 'connected' ? l.ink : l.mute, backgroundColor: glasses.state === 'connected' ? l.ink : undefined }} />
-              <Text size={15} mute>{glasses.state === 'connected' ? 'Connected' : glasses.state === 'looking' || glasses.state === 'connecting' ? 'Looking for them' : 'Not connected'}</Text>
-            </View>
-          </View>
-          <Soft title="Set up again" onPress={onSetUp} fit />
-        </View>
+        <Section title="Glasses">
+          <Row title={glasses.state === 'connected' ? 'Connected' : glasses.state === 'looking' || glasses.state === 'connecting' ? 'Looking for them' : 'Not connected'}
+            end={<View style={{ width: 8, height: 8, borderRadius: 4, borderWidth: 1.5, borderColor: glasses.state === 'connected' ? l.ink : l.mute, backgroundColor: glasses.state === 'connected' ? l.ink : undefined }} />} />
+          <Row title="Set up again" onPress={onSetUp} />
+        </Section>
       </ScrollView>
 
       <View style={{ position: 'absolute', left: 0, right: 0, top: 0, height: top + 56, backgroundColor: l.bg }} />
@@ -85,12 +77,30 @@ export function Settings({ onBack, onSetUp, onSignedOut }: { onBack: () => void;
   );
 }
 
-function Soft({ title, onPress, fit }: { title: string; onPress: () => void; fit?: boolean }) {
+/** A plain list: rows with thin lines between them, like the phone's own settings. */
+function Section({ title, children }: { title?: string; children: ReactNode }) {
+  const l = useLook();
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => ({ flex: fit ? undefined : 1, opacity: pressed ? 0.6 : 1 })}>
-      <Frost style={{ minHeight: fit ? 44 : BAR, borderRadius: BAR / 2, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18 }}>
-        <Text size={fit ? 15 : 16} weight={500} maxFontSizeMultiplier={1.3}>{title}</Text>
-      </Frost>
+    <View style={{ marginTop: title ? 36 : 0 }}>
+      {title && <Text accessibilityRole="header" size={14} mute style={{ marginHorizontal: 24, marginBottom: 8 }}>{title}</Text>}
+      <View style={{ borderTopWidth: StyleSheet.hairlineWidth, borderColor: l.line }}>{children}</View>
+    </View>
+  );
+}
+function Row({ title, onPress, end, start, role = 'button', checked }: { title: string; onPress?: () => void; end?: ReactNode; start?: ReactNode; role?: 'button' | 'link' | 'radio'; checked?: boolean }) {
+  const l = useLook();
+  const inside = (
+    <View style={[styles.row, { borderColor: l.line }]}>
+      {start}
+      <Text size={17} style={{ flex: 1 }} maxFontSizeMultiplier={1.4}>{title}</Text>
+      {end}
+    </View>
+  );
+  if (!onPress) return <View accessible>{inside}</View>;
+  return (
+    <Pressable accessibilityRole={role} accessibilityState={role === 'radio' ? { checked } : undefined} onPress={onPress}
+      style={({ pressed }) => ({ backgroundColor: pressed ? l.solid : undefined })}>
+      {inside}
     </Pressable>
   );
 }
@@ -139,39 +149,34 @@ function PlanLens({ state }: { state: 'off' | 'waiting' | 'on' }) {
 }
 
 const CHOICES: { id: Choice; title: string; icon: IconName }[] = [
-  { id: 'light', title: 'Light', icon: 'sun' }, { id: 'dark', title: 'Dark', icon: 'moon' }, { id: 'system', title: 'System', icon: 'phone' },
+  { id: 'system', title: 'Same as phone', icon: 'phone' }, { id: 'light', title: 'Light', icon: 'sun' }, { id: 'dark', title: 'Dark', icon: 'moon' },
 ];
 /** React Native tells every screen, the status bar and the keyboard. */
 export const applyLook = (c: Choice) => Appearance.setColorScheme(c === 'system' ? 'unspecified' : c);
+/** The home screen icon follows the look too. Android can't follow the phone by itself, so it gets the phone's look now. */
+export function iconFor(c: Choice) {
+  if (Platform.OS === 'ios') return Graphite.setIcon(c);
+  Graphite.setIcon(c === 'system' ? (Appearance.getColorScheme() === 'light' ? 'light' : 'dark') : c);
+}
 
-function AppearanceSwitch() {
+function AppearanceRows() {
   const l = useLook();
   const [choice, setChoice] = useState<Choice>(() => Graphite.look());
-  const [width, setWidth] = useState(0);
-  const at = useRef(new Animated.Value(CHOICES.findIndex((c) => c.id === choice))).current;
-  const each = (width - 12) / 3;
-  const pick = (c: Choice, i: number) => {
+  const pick = (c: Choice) => {
     if (c === choice) return;
     setChoice(c);
     Graphite.setLook(c);
-    Animated.timing(at, { toValue: i, duration: 340, easing: Easing.bezier(0.3, 0.8, 0.2, 1), useNativeDriver: true }).start();
     applyLook(c);
+    // After the screen has changed colour, so the two don't happen at once.
+    setTimeout(() => iconFor(c), 500);
   };
   return (
-    <View accessibilityRole="radiogroup" accessibilityLabel="Appearance" onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
-      <Frost style={{ height: BAR, borderRadius: BAR / 2, flexDirection: 'row', padding: 5 }}>
-        {width > 0 && <Animated.View style={{ position: 'absolute', left: 5, top: 5, width: each, bottom: 5, borderRadius: BAR / 2, backgroundColor: l.full, transform: [{ translateX: Animated.multiply(at, each) }] }} />}
-        {CHOICES.map((c, i) => {
-          const chosen = at.interpolate({ inputRange: [i - 1, i, i + 1], outputRange: [0, 1, 0], extrapolate: 'clamp' });
-          const inside = (color: string): ReactNode => <><Icon name={c.icon} size={19} color={color} /><Text size={15} weight={500} style={{ color }} maxFontSizeMultiplier={1.15}>{c.title}</Text></>;
-          return (
-            <Pressable key={c.id} accessibilityRole="radio" accessibilityLabel={c.title} accessibilityState={{ checked: c.id === choice }} onPress={() => pick(c.id, i)} style={{ flex: 1 }}>
-              <Animated.View style={[styles.choice, { opacity: Animated.subtract(1, chosen) }]}>{inside(l.mute)}</Animated.View>
-              <Animated.View style={[styles.choice, { opacity: chosen }]}>{inside(l.onFull)}</Animated.View>
-            </Pressable>
-          );
-        })}
-      </Frost>
+    <View accessibilityRole="radiogroup" accessibilityLabel="Appearance">
+      {CHOICES.map((c) => (
+        <Row key={c.id} role="radio" checked={c.id === choice} title={c.title} onPress={() => pick(c.id)}
+          start={<Icon name={c.icon} size={21} color={l.mute} />}
+          end={c.id === choice ? <Icon name="check" size={22} color={l.ink} bold /> : <View style={{ width: 22 }} />} />
+      ))}
     </View>
   );
 }
@@ -179,6 +184,5 @@ function AppearanceSwitch() {
 const styles = StyleSheet.create({
   words: { marginTop: 18, gap: 6, minHeight: 78, alignItems: 'center', maxWidth: 330 },
   badge: { borderWidth: 3, borderRadius: 17 },
-  choice: { ...StyleSheet.absoluteFill, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },
-  glasses: { flexDirection: 'row', alignItems: 'center', marginTop: 36, paddingLeft: 24, paddingRight: 20, gap: 16 },
+  row: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 24, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth },
 });

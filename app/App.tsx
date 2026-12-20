@@ -2,15 +2,16 @@ import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
-import { BackHandler } from 'react-native';
+import { Appearance, BackHandler, Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { refreshAccount } from './src/account';
 import { ChatScreen } from './src/ChatScreen';
+import { ChatsScreen } from './src/ChatsScreen';
 import { Graphite } from './src/graphite';
 import { Home } from './src/Home';
 import { LookFade, Screens } from './src/look';
-import { applyLook, Settings } from './src/Settings';
+import { applyLook, iconFor, Settings } from './src/Settings';
 import { Setup } from './src/Setup';
 import { useChat } from './src/useChat';
 
@@ -19,7 +20,7 @@ SplashScreen.preventAutoHideAsync();
 if (Graphite.look() !== 'system') applyLook(Graphite.look());
 refreshAccount();
 
-type Screen = 'setup' | 'home' | 'chat' | 'settings';
+type Screen = 'setup' | 'home' | 'chat' | 'chats' | 'settings';
 
 export default function App() {
   const [loaded, failed] = useFonts({
@@ -36,10 +37,18 @@ export default function App() {
   // After setup, the app finds the glasses again by itself.
   useEffect(() => { if (Graphite.isSetUp()) Graphite.startGlasses(); }, []);
   useEffect(() => {
-    if (screen !== 'chat' && screen !== 'settings') return;
-    const s = BackHandler.addEventListener('hardwareBackPress', () => { home(); return true; });
+    if (screen === 'setup' || screen === 'home') return;
+    const s = BackHandler.addEventListener('hardwareBackPress', () => { setScreen(screen === 'chats' ? 'chat' : 'home'); return true; });
     return () => s.remove();
   }, [screen, home]);
+
+  // On Android the icon can't follow the phone by itself, so it is matched here when the look is System.
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    iconFor(Graphite.look());
+    const s = Appearance.addChangeListener(() => { if (Graphite.look() === 'system') iconFor('system'); });
+    return () => s.remove();
+  }, []);
 
   if (!ready) return null;
   return (
@@ -48,7 +57,8 @@ export default function App() {
       <Screens name={screen}>
         {screen === 'setup' && <Setup onDone={() => { Graphite.setSetUp(true); Graphite.startGlasses(); home(); }} />}
         {screen === 'home' && <Home onAsk={() => setScreen('chat')} onSettings={() => setScreen('settings')} />}
-        {screen === 'chat' && <ChatScreen chat={chat} onBack={home} />}
+        {screen === 'chat' && <ChatScreen chat={chat} onBack={home} onChats={() => setScreen('chats')} />}
+        {screen === 'chats' && <ChatsScreen chat={chat} onBack={() => setScreen('chat')} onOpen={(id) => { chat.open(id); setScreen('chat'); }} />}
         {screen === 'settings' && <Settings onBack={home} onSignedOut={chat.clear} onSetUp={() => { Graphite.stopGlasses(); Graphite.setSetUp(false); setScreen('setup'); }} />}
       </Screens>
       <LookFade />

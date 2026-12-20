@@ -1,6 +1,8 @@
 package com.graphiteglasses.phone
 
+import android.content.ComponentName
 import android.content.Context
+import android.content.pm.PackageManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Handler
@@ -66,6 +68,23 @@ class GraphiteModule : Module() {
 
         Function("look") { phone.saved.getString("look", "system") }
         Function("setLook") { look: String -> phone.saved.edit().putString("look", look).apply() }
+        // Saved chats stay on this phone, in the app's own private folder.
+        Function("chats") { java.io.File(context.filesDir, "chats.json").takeIf { it.exists() }?.readText() ?: "[]" }
+        Function("saveChats") { json: String ->
+            val tmp = java.io.File(context.filesDir, "chats.json.tmp")
+            tmp.writeText(json)
+            tmp.renameTo(java.io.File(context.filesDir, "chats.json"))
+        }
+        // The icon on the home screen: black for dark, white for light. Each is its own entry for the launcher.
+        Function("setIcon") { look: String ->
+            val pm = context.packageManager
+            val on = ComponentName(context, "com.graphiteglasses.graphite.Icon" + (if (look == "light") "Light" else "Dark"))
+            val off = ComponentName(context, "com.graphiteglasses.graphite.Icon" + (if (look == "light") "Dark" else "Light"))
+            if (pm.getComponentEnabledSetting(on) != PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
+                pm.setComponentEnabledSetting(on, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
+                pm.setComponentEnabledSetting(off, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
+            }
+        }
 
         AsyncFunction("signIn") { promise: Promise ->
             signIn?.stop()

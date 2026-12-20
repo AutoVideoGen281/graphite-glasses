@@ -27,6 +27,10 @@ public final class GraphiteModule: Module {
         ["signedIn": a != nil, "planOn": a?.planOn == true, "email": a?.email]
     }
 
+    private static var chatsFile: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("chats.json")
+    }
+
     public func definition() -> ModuleDefinition {
         Name("Graphite")
         Events("glasses", "answer")
@@ -51,6 +55,23 @@ public final class GraphiteModule: Module {
 
         Function("look") { UserDefaults.standard.string(forKey: "look") ?? "system" }
         Function("setLook") { (look: String) in UserDefaults.standard.set(look, forKey: "look") }
+        // Saved chats stay on this phone. They aren't put in iCloud backups.
+        Function("chats") { () -> String in (try? String(contentsOf: Self.chatsFile, encoding: .utf8)) ?? "[]" }
+        Function("saveChats") { (json: String) in
+            var url = Self.chatsFile
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? json.write(to: url, atomically: true, encoding: .utf8)
+            var keep = URLResourceValues(); keep.isExcludedFromBackup = true
+            try? url.setResourceValues(keep)
+        }
+        // System uses the main icon, which follows the phone. Light and Dark pick one. iOS tells the person it changed.
+        Function("setIcon") { (look: String) in
+            let name: String? = look == "light" ? "AppIconLight" : look == "dark" ? "AppIconDark" : nil
+            DispatchQueue.main.async {
+                guard UIApplication.shared.supportsAlternateIcons, UIApplication.shared.alternateIconName != name else { return }
+                UIApplication.shared.setAlternateIconName(name)
+            }
+        }
 
         AsyncFunction("signIn") { (promise: Promise) in
             self.signingIn?.cancel()
