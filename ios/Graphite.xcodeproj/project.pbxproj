@@ -6,7 +6,8 @@
 	objects = {
 		A10000000000000000000001 /* Graphite.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Graphite.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000002 /* Graphite */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Graphite; sourceTree = "<group>"; };
-		A10000000000000000000003 /* lukas-kit */ = {isa = PBXFileSystemSynchronizedRootGroup; name = "lukas-kit"; path = "../lukas-kit/Sources"; sourceTree = "<group>"; };
+		A10000000000000000000003 /* lukas-kit */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (A10000000000000000000011); name = "lukas-kit"; path = "../lukas-kit/Sources"; sourceTree = "<group>"; };
+		A10000000000000000000011 = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (BenchCentral.swift, BenchTurnFence.swift); target = A10000000000000000000009; };
 		A10000000000000000000004 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		A10000000000000000000005 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		A10000000000000000000006 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };

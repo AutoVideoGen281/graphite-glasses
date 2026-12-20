@@ -71,18 +71,23 @@ Numbers are little-endian.
 
 ## Measured speed
 
-Galaxy S25 Ultra and the pretend glasses on a Mac, 2026-12-20. Time from releasing the button to having the whole 1.66 second reply, after a 0.5 second press, 30 presses each.
+Galaxy S25 Ultra, iPhone 15 Pro Max and the pretend glasses on a Mac, 2026-12-20. Time from releasing the button to having the whole 1.66 second reply, after a 0.5 second press, 30 presses each.
 
-| How reply pieces are sent | Middle | p95 | Slowest |
-|---|---|---|---|
-| Every piece confirmed | 5.87 s | 6.02 s | 6.04 s |
-| Every 20th confirmed | 1.28 s | 1.62 s | 1.78 s |
-| Every 20th confirmed, phone locked | 1.31 s | 1.37 s | 1.43 s |
+| Phone | How reply pieces are sent | Middle | p95 | Slowest |
+|---|---|---|---|---|
+| S25 Ultra | Every piece confirmed | 5.87 s | 6.02 s | 6.04 s |
+| S25 Ultra | Every 20th confirmed | 1.28 s | 1.62 s | 1.78 s |
+| S25 Ultra | Every 20th confirmed, phone locked | 1.31 s | 1.37 s | 1.43 s |
+| iPhone 15 Pro Max | First version, meant to confirm every 20th | 5.87 s | 6.81 s | 7.42 s |
+| iPhone 15 Pro Max | Every 20th confirmed | 2.14 s | 2.36 s | 2.39 s |
+| iPhone 15 Pro Max | Every 20th confirmed, phone locked | 2.24 s | 3.04 s | 3.08 s |
 
-The pretend glasses send the voice after the button is released, which took 1.4 s for 3 seconds of voice and 3.7 s for 8 seconds. The real glasses should send it while the person is still talking.
+The first iPhone version sent a confirmed message whenever `canSendWriteWithoutResponse` was false. Now it sends the piece anyway and waits up to 0.1 s for `peripheralIsReady`.
 
-These times leave out the AI, the speaker and the real board. The iPhone app still confirms every piece, because `lukas-kit` does.
+The pretend glasses send the voice after the button is released, which took 1.4 s (iPhone 1.9 s) for 3 seconds of voice and 3.7 s (iPhone 5.0 s) for 8 seconds. The real glasses should send it while the person is still talking.
 
-## Asking for a restart
+These times leave out the AI, the speaker and the real board.
 
-The iPhone test code also asks you to confirm that the glasses were just restarted before it connects for the first time, and again after an unconfirmed message. The Android app doesn't ask. It closes the connection completely instead.
+## Difference from lukas-kit
+
+The test code in `lukas-kit` confirms every piece and asks a person to restart the glasses before the first connection. Our apps do neither. When something goes wrong, they close the connection completely and wait for the person to connect again.

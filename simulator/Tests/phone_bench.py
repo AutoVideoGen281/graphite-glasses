@@ -2,9 +2,12 @@
 """Tests a real Android phone against the pretend glasses over Bluetooth.
 
 Plug the phone in, unlock it, open Graphite and allow Bluetooth. Then run:
-  python3 simulator/Tests/phone_bench.py speed | faults | background | locked
+  python3 simulator/Tests/phone_bench.py speed faults background locked
+
+For an iPhone, connect by hand when it asks, and lock the phone by hand after the speed test:
+  python3 simulator/Tests/phone_bench.py manual speed locked
 """
-import os, re, statistics, subprocess, sys, tempfile, time
+import json, os, re, statistics, subprocess, sys, tempfile, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP = os.environ.get("GLASSES_APP", ROOT + "/build/Pretend glasses.app")
@@ -194,8 +197,26 @@ def background(g, p):
     print("phone says", list(p.screen()))
 
 
+def iphone_locked():
+    f = tempfile.mktemp(suffix=".json")
+    subprocess.run(["xcrun", "devicectl", "device", "info", "lockState", "--device", os.environ["IPHONE"], "--json-output", f], capture_output=True)
+    try:
+        return json.load(open(f))["result"]["passcodeRequired"]
+    except (OSError, KeyError):
+        return False
+
+
 def locked(g, p):
-    adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
+    if "manual" in sys.argv:
+        print("Lock the phone now. You have 15 minutes.", flush=True)
+        end = time.time() + 900
+        while not iphone_locked():
+            if time.time() > end:
+                return check("the phone was locked", False)
+            time.sleep(2)
+        print("The phone is locked", flush=True)
+    else:
+        adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
     runs = []
     for wait in (5, 30, 60):
         time.sleep(wait)
@@ -210,12 +231,20 @@ if __name__ == "__main__":
     g, p = Glasses(), Phone()
     try:
         assert g.wait("LINK 0 Waiting", 180), f"Bluetooth did not start: {g.log}"
-        took = p.connect(g)
-        print(f"Connected in {took:.1f} s" if took is not None else f"Could not connect. Phone says {list(p.screen())}", flush=True)
+        by_hand = "manual" in sys.argv
+        if by_hand:
+            print("Connect from the phone now. You have 40 minutes.", flush=True)
+            start = time.time()
+            took = time.time() - start if g.wait("LINK 1", 2400) else None
+        else:
+            took = p.connect(g)
+        print(f"Connected in {took:.1f} s" if took is not None else "Could not connect", flush=True)
         if took is not None:
-            for name in sys.argv[1:]:
+            for name in (a for a in sys.argv[1:] if a != "manual"):
+                assert name in ("speed", "locked") or not by_hand, "Only speed and locked work by hand"
                 {"speed": speed, "faults": faults, "background": background, "locked": locked}[name](g, p)
     finally:
         g.say("QUIT")
-    crash = adb("logcat", "-d", "-b", "crash", "-t", "50")
-    print("Phone app crashes:", crash.count("Process: " + PKG))
+    if not by_hand:
+        crash = adb("logcat", "-d", "-b", "crash", "-t", "50")
+        print("Phone app crashes:", crash.count("Process: " + PKG))

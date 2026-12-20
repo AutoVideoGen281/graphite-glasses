@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct ContentView: View {
-    @StateObject private var model = TestModel()
+    @StateObject private var model = GlassesModel()
     @Environment(\.colorScheme) private var scheme
 
     private var ink: Color { scheme == .dark ? .white : .black }
@@ -10,7 +10,6 @@ struct ContentView: View {
     private var title: String {
         switch model.step {
         case .choosing: return model.found.isEmpty ? "Looking for your glasses" : "Choose your glasses"
-        case .confirmRestart: return "Turn the glasses off and on"
         case .ready: return "Ready to connect"
         case .connecting: return "Connecting"
         case .connected: return "Connected"
@@ -18,11 +17,10 @@ struct ContentView: View {
     }
 
     private var detail: String {
-        if let problem = model.problem { return problem }
+        if let problem = model.bluetoothProblem ?? model.problem { return problem }
         if !model.note.isEmpty { return model.note }
         switch model.step {
         case .choosing: return "Keep them on and close to your phone"
-        case .confirmRestart: return "This makes sure the test starts fresh"
         default: return model.chosen?.name ?? ""
         }
     }
@@ -69,7 +67,6 @@ struct ContentView: View {
         VStack(spacing: 8) {
             switch model.step {
             case .choosing: EmptyView()
-            case .confirmRestart: main("I just turned them on") { model.confirmRestarted() }
             case .ready: main("Connect") { model.connect() }
             case .connecting: ProgressView().tint(ink).frame(maxWidth: .infinity, minHeight: 60)
             case .connected: main("Disconnect") { model.disconnect() }

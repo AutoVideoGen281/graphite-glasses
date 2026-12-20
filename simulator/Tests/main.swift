@@ -6,31 +6,31 @@ let clip = stride(from: 0, to: pcm.count, by: 2).map { Int16(bitPattern: UInt16(
 
 final class Phone {
     let glasses = GlassesEngine()
-    var loseVoice: Set<Int> = [], loseReply: Set<Int> = [], stopAfter = Int.max
-    var plays: [[Int16]] = [], done = 0, sent: [Data] = []
-    private var input: G4.Input?
-    private var answer: [Data] = []
+    var loseVoice: Set<Int> = [], loseReply: Set<Int> = [], cutAfter = Int.max
+    var plays: [[Int16]] = [], done = 0, sent: [Data] = [], confirms: [Bool] = [], heardSamples = 0
+    private(set) var link: PhoneLink!
 
     init() {
-        glasses.send = { d in DispatchQueue.main.async { self.hear(d) } }
+        glasses.send = { d in
+            if let f = G4.Frame(d), f.kind == 1, self.loseVoice.remove(f.k) != nil { return }
+            DispatchQueue.main.async { self.link.receive(d) }
+        }
         glasses.play = { self.plays.append($0); DispatchQueue.main.async { self.glasses.soundFinished() } }
+        link = PhoneLink(
+            answer: { self.heardSamples = $0.count; return clip },
+            write: { d, confirm in
+                self.sent.append(d)
+                self.confirms.append(confirm)
+                let f = G4.Frame(d)!
+                if f.kind == 3, f.k >= self.cutAfter { return }
+                if f.kind != 3 || self.loseReply.remove(f.k) == nil { self.glasses.receive(d) }
+                DispatchQueue.main.async { if self.link.waiting { self.link.confirmed() } }
+            },
+            report: { if $0 == .played { self.done += 1 } })
+        link.connected()
     }
     func turn() { glasses.press(); glasses.release(voice: [Int16](repeating: 0, count: 8000)) }
-    private func hear(_ d: Data) {
-        let f = G4.Frame(d)!
-        if f.kind == 1, loseVoice.remove(f.k) != nil { return }
-        if input?.id != f.id { input = G4.Input(id: f.id); answer = [] }
-        switch f.kind {
-        case 1, 10: if let r = input!.ingest(f) { glasses.receive(r) }
-        case 14 where answer.isEmpty:
-            answer = G4.encode(clip, id: f.id)
-            sent = answer
-            for (k, a) in answer.enumerated().prefix(stopAfter) where loseReply.remove(k) == nil { glasses.receive(a) }
-        case 15: f.missing.forEach { glasses.receive(answer[$0]) }
-        case 17: done += 1
-        default: break
-        }
-    }
+    func cut() { link.disconnected(); glasses.linkLost() }
 }
 func wait(_ what: String, _ ok: () -> Bool) {
     let end = Date().addingTimeInterval(8)
@@ -57,16 +57,42 @@ b.turn()
 wait("lost pieces are asked for again") { b.done == 1 && b.plays.first?.count == clip.count }
 
 let c = Phone()
-c.stopAfter = 80
+c.cutAfter = 80
 c.turn()
-wait("reply is half way") { c.glasses.stage == .receiving }
-c.glasses.linkLost()
-c.sent.forEach(c.glasses.receive)
-precondition(c.plays.isEmpty && c.glasses.stage == .idle, "FAILED: old reply played after a lost connection")
+wait("reply is half way") { c.glasses.stage == .receiving && c.sent.count > 80 }
+c.cut()
+c.link.connected()
+c.cutAfter = .max
+let old = c.sent
+old.forEach(c.glasses.receive)
+c.link.confirmed()
+c.link.receive(G4.packet(14, 1))
+precondition(c.plays.isEmpty && c.sent.count == old.count && c.glasses.stage == .idle, "FAILED: old reply came back")
 print("PASS an old reply never plays after a lost connection")
-c.stopAfter = .max
 c.turn()
 wait("a new press works after reconnecting") { c.done == 1 && c.plays.count == 1 }
+old.forEach(c.glasses.receive)
 c.sent.forEach(c.glasses.receive)
 precondition(c.plays.count == 1, "FAILED: played twice")
 print("PASS late pieces don't play it twice")
+
+let d = Phone()
+d.turn()
+wait("the second phone test plays too") { d.done == 1 }
+precondition(d.heardSamples == 8000, "FAILED: the voice arrived with \(d.heardSamples) samples")
+precondition(d.confirms.indices.filter { d.confirms[$0] } == [0, 20, 40, 60, 80, 100, 120, 140, 160, 166], "FAILED: wrong pieces confirmed")
+print("PASS the first message, every 20th piece and the last one are confirmed")
+for _ in 0..<4 { d.turn() }
+d.turn()
+wait("pressing again and again plays only the last one") { d.done == 2 && d.glasses.stage == .idle }
+precondition(d.plays.count == 2, "FAILED: \(d.plays.count) played")
+
+let e = Phone()
+e.link.receive(G4.packet(10, .max, 1))
+e.link.receive(G4.packet(18, .max))
+e.link.confirmed()
+e.link.receive(G4.packet(10, .max - 1, 1))
+precondition(e.link.turn == 0, "FAILED: an older turn was accepted")
+e.link.receive(G4.packet(10, 1, 1))
+precondition(e.link.turn == 1, "FAILED: turn numbers must wrap around")
+print("PASS turn numbers wrap around")

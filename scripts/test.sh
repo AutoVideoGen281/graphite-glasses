@@ -6,10 +6,10 @@ cd "$(dirname "$0")/.."
 echo "Lukas's checks"
 sh lukas-kit/run_checks.sh | tail -1
 
-echo "Pretend glasses"
+echo "Pretend glasses and the iPhone app's phone code"
 simulator/build.sh
 xcrun swiftc -swift-version 5 simulator/Sources/GlassesEngine.swift lukas-kit/Sources/Graphite.swift \
-  lukas-kit/Sources/Link.swift simulator/Tests/main.swift -o simulator/build/checks
+  lukas-kit/Sources/Link.swift ios/Graphite/PhoneLink.swift simulator/Tests/main.swift -o simulator/build/checks
 simulator/build/checks lukas-kit/Sources/ptt_test_reply_16k.pcm
 
 echo "iPhone app"
