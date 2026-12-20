@@ -1,0 +1,16 @@
+.DS_Store
+build/
+.gradle/
+.kotlin/
+.idea/
+*.iml
+local.properties
+xcuserdata/
+DerivedData/
+# Never commit keys or signing files
+.env
+*.p8
+*.p12
+*.jks
+*.keystore
+*.mobileprovision

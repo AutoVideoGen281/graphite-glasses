@@ -1,0 +1,1 @@
+PASS macOS Apple CoreBluetooth typecheck; emitted wire fixture byte-identical to r1.2.

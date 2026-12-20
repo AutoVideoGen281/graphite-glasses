@@ -1,0 +1,1 @@
+PASS 166 real Swift-coded frames reached patched A8 virtual I2S; no second tap; late final frame ignored

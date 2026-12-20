@@ -1,0 +1,48 @@
+PASS reject turns before link ready
+PASS reject duplicate commit
+PASS only one ATT write outstanding
+PASS canceled async result rejected
+PASS new turn cannot reuse occupied ATT slot
+PASS canceled write ACK drains the slot
+PASS synthetic duplicate ticket doesn't clear newer write
+PASS disconnect invalidates in-flight callbacks
+PASS reused wire ID after reconnect gets a new local token
+PASS old connection ACK can't complete new write
+PASS current ACK can complete current write
+PASS same-link previous frames cannot reopen a closed turn
+PASS accept firmware wrap to one, reject reserved zero
+PASS a notification cannot make an idle link ready
+PASS ordered discovery opens the first link
+PASS duplicate service callback cannot restart discovery
+PASS characteristics advance to subscription
+PASS failed subscription retires before a late callback
+PASS retiring link blocks repeat retire and fresh connect
+PASS terminal disconnect allows fresh discovery and subscription
+PASS duplicate notification-success cannot reset live link
+PASS ready link can retire without accepting new work
+PASS fresh adapter instance defaults to parked until bench boot confirmation
+PASS first attempt can proceed after separate cold-boot confirmation
+PASS idle cannot issue a connection without explicit setup
+PASS opening rejects an inherited or transitioning link
+PASS opening may issue its own connect only from local down
+PASS an already-started link cannot issue a duplicate connect
+PASS only one Bluetooth setup attempt at a time
+PASS current setup timer recognized
+PASS new setup attempt rejects old timer
+PASS uncertain termination cancels setup and parks connect
+PASS local teardown or radio toggles do not clear the park
+PASS operator cannot rearm before local disconnect
+PASS operator cannot rearm without ready Bluetooth
+PASS failed confirmation did not consume the fresh boot record
+PASS rearm alone does not reconnect
+PASS explicit connect works after rearm
+PASS a previous reset record cannot rearm a new fault
+PASS a second independently observed boot permits manual recovery
+PASS idle confirmation outside a fault cannot change the transport
+PASS normal setup cleanup never parks the healthy connection
+PASS normal clean connection can be tried again
+PASS real fixture fits existing codec frame count
+PASS all frames match A8 wire size, CRC, turn and sequence
+PASS missing input produces a 97-byte repair request
+PASS repaired input is accepted without wire changes
+47 state and wire checks passed
