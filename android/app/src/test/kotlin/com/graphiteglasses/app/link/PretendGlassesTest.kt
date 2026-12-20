@@ -19,7 +19,7 @@ class PretendGlassesTest {
         val toSend = ArrayDeque<ByteArray>()
         var played = 0
         var written = 0
-        val link = PhoneLink({ clip }, { toSend += it }, { if (it == PhoneLink.Event.PLAYED) played++ })
+        val link = PhoneLink({ clip }, { bytes, _ -> toSend += bytes }, { if (it == PhoneLink.Event.PLAYED) played++ })
         val sounds = mutableListOf<String>()
         link.connected()
         say("PRESS"); say("RELEASE")

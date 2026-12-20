@@ -13,7 +13,7 @@ AI glasses that work with your phone. The phone does the AI work; the glasses li
 
 ## What works now
 
-One small test: hold and release the button, and the glasses say "Graphite is ready". The sound is a recording. There is no AI, camera or wake word yet, and no real board has been tested.
+One small test: hold and release the button, and the glasses say "Graphite is ready". The sound is a recording. There is no AI, camera or wake word yet, and no real board has been tested. Android works over real Bluetooth with the pretend glasses, also in the background and with the phone locked.
 
 ## Try it without a board
 
@@ -43,8 +43,14 @@ Needs Android 13 or newer.
 
 `scripts/test.sh` runs everything that doesn't need a phone.
 
+With an Android phone plugged in and Graphite open, this presses the button automatically, measures the speed and causes problems on purpose. Close the Pretend glasses window first.
+
+```
+python3 simulator/Tests/phone_bench.py speed faults background locked
+```
+
 ## Next
 
-- Test both phones with the pretend glasses over real Bluetooth.
+- Test the iPhone with the pretend glasses, and make its replies as fast as Android's.
 - Add the firmware and confirm the open points in `protocol/BLUETOOTH.md`.
 - Real app screens, and spoken AI answers instead of the recording. The AI key must stay on a server, never inside the apps or this repo.

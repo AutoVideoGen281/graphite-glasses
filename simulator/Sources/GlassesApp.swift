@@ -4,7 +4,9 @@ import SwiftUI
 @main
 enum Entry {
     static func main() {
-        if CommandLine.arguments.contains("--stdio") { runStdio() } else { GlassesApp.main() }
+        if CommandLine.arguments.contains("--stdio") { runStdio() }
+        if CommandLine.arguments.contains("--bench") { runBench() }
+        GlassesApp.main()
     }
 }
 

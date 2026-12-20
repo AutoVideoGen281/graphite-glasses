@@ -12,7 +12,7 @@ The glasses advertise one Bluetooth LE service. The phone connects to it.
 |---|---|
 | Service | `4fee8400-0622-4841-8d74-58a84ad9ed12` |
 | Glasses to phone (notify) | `4fee8401-0622-4841-8d74-58a84ad9ed12` |
-| Phone to glasses (write, with a reply) | `4fee8402-0622-4841-8d74-58a84ad9ed12` |
+| Phone to glasses (write, and write without response) | `4fee8402-0622-4841-8d74-58a84ad9ed12` |
 
 Every message is exactly 97 bytes, so the link must carry at least 97 bytes at once. On Android, ask for a bigger MTU first.
 
@@ -63,9 +63,26 @@ Numbers are little-endian.
 
 ## Rules when something goes wrong
 
-- The phone sends one message at a time and waits for Bluetooth to confirm it.
+- The phone sends one message at a time.
+- Every message is confirmed by Bluetooth, except most reply pieces (type 3): there, only every 20th piece and the last one are. **To confirm:** the firmware must allow "write without response". If it doesn't, the phone confirms every piece, which works but is slow.
 - If the connection drops, that turn is over. An old reply never plays later. Only a new press starts a new turn.
 - If a message isn't confirmed within 3 seconds, the phone disconnects and waits for the person to connect again.
 - Messages from a turn that has ended are ignored.
+
+## Measured speed
+
+Galaxy S25 Ultra and the pretend glasses on a Mac, 2026-12-20. Time from releasing the button to having the whole 1.66 second reply, after a 0.5 second press, 30 presses each.
+
+| How reply pieces are sent | Middle | p95 | Slowest |
+|---|---|---|---|
+| Every piece confirmed | 5.87 s | 6.02 s | 6.04 s |
+| Every 20th confirmed | 1.28 s | 1.62 s | 1.78 s |
+| Every 20th confirmed, phone locked | 1.31 s | 1.37 s | 1.43 s |
+
+The pretend glasses send the voice after the button is released, which took 1.4 s for 3 seconds of voice and 3.7 s for 8 seconds. The real glasses should send it while the person is still talking.
+
+These times leave out the AI, the speaker and the real board. The iPhone app still confirms every piece, because `lukas-kit` does.
+
+## Asking for a restart
 
 The iPhone test code also asks you to confirm that the glasses were just restarted before it connects for the first time, and again after an unconfirmed message. The Android app doesn't ask. It closes the connection completely instead.

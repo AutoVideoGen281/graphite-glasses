@@ -4,19 +4,22 @@ package com.graphiteglasses.app.link
  * The phone's side of the conversation: messages in, messages out. No Bluetooth here, so tests can run it.
  * Call everything on one thread.
  *
- * The rules come from lukas-kit: one unconfirmed message at a time, and an ended turn never comes back.
+ * The rules come from lukas-kit: one message at a time, and an ended turn never comes back.
+ * Confirming every reply piece takes about 33 ms each, so only every 20th and the last one are confirmed.
+ * The glasses ask again for any piece that gets lost.
  */
 class PhoneLink(
     /** Gets the wearer's voice and returns the sound to play. */
     private val answer: (ShortArray) -> ShortArray,
-    private val write: (ByteArray) -> Unit,
+    /** Sends one message. When the flag is false, the glasses don't have to confirm it. */
+    private val write: (ByteArray, Boolean) -> Unit,
     private val report: (Event) -> Unit,
 ) {
     enum class Event { REPLYING, PLAYED, CANCELED }
 
     var online = false
         private set
-    /** A message is on its way and Bluetooth hasn't confirmed it yet. */
+    /** A message is on its way and Bluetooth isn't ready for the next one yet. */
     var waiting = false
         private set
     /** The current turn, or 0. */
@@ -30,6 +33,10 @@ class PhoneLink(
     private var reply = emptyList<ByteArray>()
     private var next = 0
     private val repairs = ArrayDeque<Int>()
+
+    private companion object {
+        const val CONFIRM_EVERY = 20
+    }
 
     fun connected() {
         reset()
@@ -115,11 +122,14 @@ class PhoneLink(
 
     private fun pump() {
         if (!online || waiting || turn == 0) return
-        val out = control?.also { control = null }
-            ?: repairs.removeFirstOrNull()?.let { reply[it] }
-            ?: reply.getOrNull(next)?.also { next++ }
-            ?: return
+        val urgent = control ?: repairs.firstOrNull()?.let { reply[it] }
+        val out = urgent ?: reply.getOrNull(next) ?: return
+        when {
+            control != null -> control = null
+            urgent != null -> repairs.removeFirst()
+            else -> next++
+        }
         waiting = true
-        write(out)
+        write(out, urgent != null || next % CONFIRM_EVERY == 0 || next == reply.size)
     }
 }

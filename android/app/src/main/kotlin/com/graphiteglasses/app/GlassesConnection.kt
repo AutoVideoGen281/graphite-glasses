@@ -25,6 +25,7 @@ data class FoundGlasses(val address: String, val name: String)
 
 /**
  * Finds the glasses and keeps one Bluetooth connection to them. Everything runs on the main thread.
+ * GlassesService keeps it alive while the app is in the background or the phone is locked.
  * The screen asks for the Bluetooth permissions before it calls anything here.
  */
 @SuppressLint("MissingPermission")
@@ -124,11 +125,13 @@ class GlassesConnection(private val context: Context, clip: ShortArray, private 
         listener.onDisconnected(problem)
     }
 
-    private fun write(bytes: ByteArray) {
+    private fun write(bytes: ByteArray, confirm: Boolean) {
         val target = toGlasses ?: return
+        val canSkip = target.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0
+        val type = if (confirm || !canSkip) BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT else BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
         main.postDelayed(writeTimeout, 3_000)
-        val status = gatt?.writeCharacteristic(target, bytes, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT)
-        if (status != BluetoothStatusCodes.SUCCESS) end("Couldn't send to the glasses")
+        val status = gatt?.writeCharacteristic(target, bytes, type)
+        if (status != BluetoothStatusCodes.SUCCESS) end("The connection was lost")
     }
 
     private fun onTurn(event: PhoneLink.Event) {
@@ -185,7 +188,7 @@ class GlassesConnection(private val context: Context, clip: ShortArray, private 
         override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {
             if (!live(g) || !link.waiting) return
             main.removeCallbacks(writeTimeout)
-            if (status == BluetoothGatt.GATT_SUCCESS) link.confirmed() else end("Couldn't send to the glasses")
+            if (status == BluetoothGatt.GATT_SUCCESS) link.confirmed() else end("The connection was lost")
         }
 
         override fun onServiceChanged(g: BluetoothGatt) {

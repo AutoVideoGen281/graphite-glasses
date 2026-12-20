@@ -10,6 +10,11 @@ final class GlassesRadio: NSObject, CBPeripheralManagerDelegate {
     private var queue: [Data] = []
     private var on = true
 
+    // Faults for the automatic tests.
+    var loseReply: Set<Int> = []
+    var loseVoice: Set<Int> = []
+    var silent = false
+
     init(engine: GlassesEngine, onLink: @escaping (String, Bool) -> Void) {
         self.engine = engine
         self.onLink = onLink
@@ -37,7 +42,7 @@ final class GlassesRadio: NSObject, CBPeripheralManagerDelegate {
         }
         manager.removeAllServices()
         let out = CBMutableCharacteristic(type: CBUUID(string: G4.notify), properties: .notify, value: nil, permissions: .readable)
-        let into = CBMutableCharacteristic(type: CBUUID(string: G4.write), properties: .write, value: nil, permissions: .writeable)
+        let into = CBMutableCharacteristic(type: CBUUID(string: G4.write), properties: [.write, .writeWithoutResponse], value: nil, permissions: .writeable)
         let service = CBMutableService(type: CBUUID(string: G4.service), primary: true)
         service.characteristics = [out, into]
         notify = out
@@ -52,6 +57,7 @@ final class GlassesRadio: NSObject, CBPeripheralManagerDelegate {
 
     private func enqueue(_ data: Data) {
         guard phone != nil else { return }
+        if let f = G4.Frame(data), f.kind == 1, loseVoice.remove(f.k) != nil { return }
         queue.append(data)
         flush()
     }
@@ -88,9 +94,12 @@ final class GlassesRadio: NSObject, CBPeripheralManagerDelegate {
 
     func peripheralManager(_ p: CBPeripheralManager, didReceiveWrite requests: [CBATTRequest]) {
         guard let first = requests.first else { return }
+        if silent { return }
         p.respond(to: first, withResult: .success)
         for r in requests where r.central.identifier == phone?.identifier {
-            if let data = r.value { engine.receive(data) }
+            guard let data = r.value else { continue }
+            if let f = G4.Frame(data), f.kind == 3, loseReply.remove(f.k) != nil { continue }
+            engine.receive(data)
         }
     }
 

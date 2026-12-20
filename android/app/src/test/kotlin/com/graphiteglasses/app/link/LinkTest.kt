@@ -14,8 +14,9 @@ internal val clip = ShortArray(clipBytes.size / 2).also { ByteBuffer.wrap(clipBy
 
 class LinkTest {
     private val sent = mutableListOf<ByteArray>()
+    private val confirms = mutableListOf<Boolean>()
     private val events = mutableListOf<PhoneLink.Event>()
-    private val link = PhoneLink({ clip }, { sent += it }, { events += it })
+    private val link = PhoneLink({ clip }, { bytes, confirm -> sent += bytes; confirms += confirm }, { events += it })
 
     private fun press(turn: Int, pieces: Int = 3) {
         repeat(pieces) { link.receive(Message.pack(Message.VOICE, turn, it, 0, Adpcm.encode(ShortArray(160), 0))) }
@@ -45,6 +46,16 @@ class LinkTest {
         assertEquals(1, sent.size)
         link.confirmed()
         assertEquals(2, sent.size)
+    }
+
+    @Test fun `the first message, every 20th piece and the last one are confirmed`() {
+        link.connected()
+        press(1)
+        link.confirmed()
+        link.receive(Message.pack(Message.READY, 1))
+        repeat(170) { link.confirmed() }
+        assertEquals(167, sent.size)
+        assertEquals(listOf(0, 20, 40, 60, 80, 100, 120, 140, 160, 166), confirms.indices.filter { confirms[it] })
     }
 
     @Test fun `a missing voice piece is asked for again`() {

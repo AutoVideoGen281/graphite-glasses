@@ -33,7 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-fun GraphiteScreen(app: MainActivity) {
+fun GraphiteScreen(app: GlassesModel, allowBluetooth: () -> Unit, turnOnBluetooth: () -> Unit) {
     val dark = isSystemInDarkTheme()
     val ink = if (dark) Color.White else Color.Black
     val paper = if (dark) Color.Black else Color.White
@@ -85,8 +85,8 @@ fun GraphiteScreen(app: MainActivity) {
             }
             Spacer(Modifier.weight(1f))
             when (app.step) {
-                Step.PERMISSION -> MainButton("Allow Bluetooth", ink, paper, app::allowBluetooth)
-                Step.BLUETOOTH_OFF -> MainButton("Turn on Bluetooth", ink, paper, app::turnOnBluetooth)
+                Step.PERMISSION -> MainButton("Allow Bluetooth", ink, paper, allowBluetooth)
+                Step.BLUETOOTH_OFF -> MainButton("Turn on Bluetooth", ink, paper, turnOnBluetooth)
                 Step.CHOOSING -> Unit
                 Step.READY -> MainButton("Connect", ink, paper, app::connect)
                 Step.CONNECTING -> Box(Modifier.fillMaxWidth().heightIn(min = 60.dp), Alignment.Center) {
