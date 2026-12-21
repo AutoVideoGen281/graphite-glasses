@@ -29,7 +29,18 @@ data class FoundGlasses(val address: String, val name: String)
  * The screen asks for the Bluetooth permissions before it calls anything here.
  */
 @SuppressLint("MissingPermission")
-class GlassesConnection(private val context: Context, clip: ShortArray, private val listener: Listener) {
+class GlassesConnection(
+    private val context: Context,
+    /** Gets the wearer's voice and gives the sound to play, on the main thread, as it is made. */
+    stream: (ShortArray, PhoneLink.Reply) -> Unit,
+    private val listener: Listener,
+) {
+    companion object {
+        /** [answer] gets the wearer's voice and later, on the main thread, gives the whole sound to play. */
+        operator fun invoke(context: Context, answer: (ShortArray, (ShortArray) -> Unit) -> Unit, listener: Listener) =
+            GlassesConnection(context, stream = { voice: ShortArray, reply: PhoneLink.Reply -> answer(voice) { reply.add(it); reply.end() } }, listener = listener)
+    }
+
     interface Listener {
         fun onFound(glasses: FoundGlasses)
         fun onConnected()
@@ -46,7 +57,7 @@ class GlassesConnection(private val context: Context, clip: ShortArray, private 
     private var problem: String? = null
     private var scanning = false
 
-    private val link = PhoneLink(answer = { clip }, write = ::write, report = ::onTurn)
+    private val link = PhoneLink(stream = stream, write = ::write, report = ::onTurn)
 
     private val setupTimeout = Runnable { end("Couldn't connect. Are the glasses on and nearby?") }
     private val writeTimeout = Runnable { end("The glasses stopped answering") }

@@ -4,6 +4,10 @@
 #ifndef GRAPHITE_BENCH_AUTOPLAY
 #define GRAPHITE_BENCH_AUTOPLAY 0
 #endif
+// Open reply: the phone may start sending the answer before it knows its length. 0 behaves like revision 1.2.1.
+#ifndef GRAPHITE_OPEN_REPLY
+#define GRAPHITE_OPEN_REPLY 1
+#endif
 #include <Arduino.h>
 #include <BLEDevice.h>
 #include <BLEServer.h>
@@ -36,6 +40,10 @@ bool waitForCappedRelease=false;
 #endif
 uint32_t first5=0,repair5=0;
 int highest5=-1;
+// Open reply (protocol/BLUETOOTH.md): pieces arrive before the phone knows the total.
+// open5: this reply has no total yet, or had none. hold5: playback ran dry and is refilling.
+constexpr int ENDS5=20,REFILL5=40;
+bool open5=false,hold5=false;
 int32_t pcm5[320];
 void light5(bool active){
 #ifdef GRAPHITE_PICO6
@@ -45,7 +53,11 @@ void light5(bool active){
 // Estimate how many blocks must be present to cover the remaining download.
 // Limit the optimistic playback budget to 9 ms per buffered 10 ms block.
 bool canStart5(){
- if(!expected)return false;
+ if(!expected){
+  // No total yet: start only if the pieces in hand arrived faster than they play.
+  if(!open5||firstGap<65||highest5+1!=got)return false;
+  return uint32_t(lastPacket-first5)<=uint32_t(got-1)*9;
+ }
  if(got==expected)return true;
  if(firstGap<65 || highest5+1!=got)return false;
  uint32_t elapsed=lastPacket-first5;
@@ -64,9 +76,16 @@ class Sink4:public BLECharacteristicCallbacks {
   if(!store4||stage==IDLE||!f.valid(turn))return;
   int k=f.get(6,2),n=f.get(8,2);
   if(f.b[1]==ANSWER){
-   if((stage!=WAITING&&stage!=PLAYING)||!n||n>SAY||k>=n||(expected&&n!=expected)||seen4[k]||f.b[12]>88||(f.b[92]&240))return;
-   if(k>highest5)highest5=k;lastPacket=millis();if(!expected)first5=lastPacket;expected=n;memcpy(store4->packets[k],f.b+10,BODY);seen4[k]=true;++got;
-   while(firstGap<n&&seen4[firstGap])++firstGap;
+   // n is 0 in an open reply. Its pieces keep n=0 even after the total is known.
+   int limit=n?n:expected?expected:SAY;
+   if((stage!=WAITING&&stage!=PLAYING)||(!n&&!GRAPHITE_OPEN_REPLY)||n>SAY||k>=limit||(n&&(expected?n!=expected:open5))||seen4[k]||f.b[12]>88||(f.b[92]&240))return;
+   if(!n&&!expected)open5=true;
+   if(k>highest5)highest5=k;lastPacket=millis();if(!got)first5=lastPacket;if(n)expected=n;memcpy(store4->packets[k],f.b+10,BODY);seen4[k]=true;++got;
+   int end=expected?expected:SAY;
+   while(firstGap<end&&seen4[firstGap])++firstGap;
+  }else if(f.b[1]==ENDS5){
+   if((stage!=WAITING&&stage!=PLAYING)||!open5||expected||!n||n>SAY||n<=highest5)return;
+   expected=n;lastPacket=millis();
   }else if(f.b[1]==ABORT4||!queued){pending=f;queued=true;}
  }
 };
@@ -105,6 +124,7 @@ void reset4(){
  memset(seen4,0,sizeof seen4);
  count4=bytes4=imgSeq=expected=got=index4=firstGap=0;
  light5(false);requested=drain5=false;first5=0;highest5=-1;repair5=0;queued=cameraNext=false;pending=Frame{};stage=IDLE;
+ open5=hold5=false;
 #if GRAPHITE_BENCH_AUTOPLAY
  waitForCappedRelease=false;
 #endif
@@ -205,30 +225,41 @@ void step4(){
   if(!speaker.begin(I2S_MODE_STD,g::rate,I2S_DATA_BIT_WIDTH_32BIT,I2S_SLOT_MODE_STEREO)){cancelLocal();return;}
   change4(PLAYING);return;
  }
- if(stage==WAITING || (stage==PLAYING&&got<expected)){
+ if(stage==WAITING || (stage==PLAYING&&(!expected||got<expected))){
   // Request only gaps below the observed frontier during transmission.
   if(requested&&firstGap+3<=highest5&&uint32_t(t-repair5)>=80&&uint32_t(t-lastPacket)<140){
    uint8_t gaps[BODY]={};
    for(int j=0;j<BODY*8&&firstGap+j<highest5;j++)
     if(!seen4[firstGap+j])gaps[j/8]|=1u<<(j%8);
    emit4(19,firstGap,expected,gaps,BODY);repair5=t;
-  }else if(uint32_t(t-ping4)>=(expected?150u:250u)&&(!expected||uint32_t(t-lastPacket)>=140)){
+  }else if(uint32_t(t-ping4)>=(got?150u:250u)&&(!got||uint32_t(t-lastPacket)>=140)){
    ping4=t;
-   if(!expected)emit4(READY);
-   else {
+   if(!got){
+    // Bit 0: this board can take an open reply.
+    const uint8_t open[1]={GRAPHITE_OPEN_REPLY};
+    emit4(READY,0,0,open,1);
+   }else{
+    // With no total yet, list only the gaps below the highest piece.
+    int end=expected?expected:highest5;
     uint8_t missing[BODY]={};
-    for(int j=0;j<BODY*8 && firstGap+j<expected;j++)
+    for(int j=0;j<BODY*8 && firstGap+j<end;j++)
      if(!seen4[firstGap+j])missing[j/8]|=1u<<(j%8);
     emit4(MISSING,firstGap,expected,missing,BODY);
    }
   }
  }
  if(stage==PLAYING){
-  if(index4>=expected+8){delay(120);emit4(DONE);reset4();return;}
+  if(expected&&index4>=expected+8){delay(120);emit4(DONE);reset4();return;}
   // Never play unverified or stale samples. Pause at a gap until repaired.
-  if(index4<expected&&!seen4[index4])return;
+  if(!expected&&index4>=SAY)return;
+  if(index4<(expected?expected:SAY)&&!seen4[index4]){hold5=open5;return;}
+  // An open reply that ran dry waits for a little sound in hand, so it doesn't stutter.
+  if(hold5){
+   if(firstGap-index4<REFILL5&&!(expected&&firstGap>=expected))return;
+   hold5=false;
+  }
   int16_t raw[160]={};
-  if(index4<expected){
+  if(index4<(expected?expected:SAY)){
    uint8_t b[88]={};memcpy(b+5,store4->packets[index4],BODY);radio::decodeBlock(b,raw);
   }
   for(int i=0;i<160;i++)pcm5[2*i]=pcm5[2*i+1]=g::limited(raw[i]);

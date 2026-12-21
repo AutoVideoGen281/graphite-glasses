@@ -7,6 +7,13 @@ import java.util.zip.CRC32
 /** One 97-byte message. The layout is in protocol/BLUETOOTH.md. */
 class Message private constructor(val type: Int, val turn: Int, val k: Int, val n: Int, val body: ByteArray) {
 
+    /** For types 15 and 19 with n = 0, in an open reply: the gaps listed, among the first [sent] pieces. */
+    fun missingOpen(sent: Int): List<Int> = when {
+        type != REPLY_MISSING && type != REPLY_MISSING_ALT || n != 0 || k >= sent -> emptyList()
+        body[0].toInt() and 1 == 0 -> listOf(k)
+        else -> (0 until minOf(sent - k, 664)).filter { body[it / 8].toInt() shr (it % 8) and 1 == 1 }.map { k + it }
+    }
+
     /** For types 15 and 19: which reply pieces the glasses are missing. */
     val missing: List<Int>
         get() = when {
@@ -32,6 +39,8 @@ class Message private constructor(val type: Int, val turn: Int, val k: Int, val 
         const val PLAYED = 17
         const val CANCEL = 18
         const val REPLY_MISSING_ALT = 19
+        /** "The open reply has n pieces." */
+        const val REPLY_ENDS = 20
 
         private fun crc(b: ByteArray) = CRC32().apply { update(b, 0, 93) }.value.toInt()
 
@@ -50,6 +59,10 @@ class Message private constructor(val type: Int, val turn: Int, val k: Int, val 
             if (r.getInt(93) != crc(b)) return null
             return Message(b[1].toInt() and 255, r.getInt(2), r.getShort(6).toInt() and 0xffff, r.getShort(8).toInt() and 0xffff, b.copyOfRange(10, 93))
         }
+
+        /** Pieces of an open reply, numbered from [from]: the same sound blocks as a whole reply, with n = 0. */
+        fun openReply(pcm: ShortArray, turn: Int, from: Int): List<ByteArray> =
+            List((pcm.size + Adpcm.SAMPLES - 1) / Adpcm.SAMPLES) { pack(REPLY, turn, from + it, 0, Adpcm.encode(pcm, it)) }
 
         fun reply(pcm: ShortArray, turn: Int): List<ByteArray> {
             val count = (pcm.size + Adpcm.SAMPLES - 1) / Adpcm.SAMPLES

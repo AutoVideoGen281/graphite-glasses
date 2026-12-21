@@ -293,13 +293,13 @@ class ChatGPT(private val store: Store, private val places: Places = Places(), p
      * Sends the chat and reports the answer piece by piece. Returns when ChatGPT says it is complete.
      * With tools, ChatGPT may ask the phone to run some first. Their results go back to it until it answers.
      */
-    fun ask(chat: List<Message>, stop: Stop = Stop(), tools: Tools? = null, piece: (String) -> Unit) {
+    fun ask(chat: List<Message>, stop: Stop = Stop(), tools: Tools? = null, quick: Boolean = false, piece: (String) -> Unit) {
         val input = JSONArray(chat.map { it.item() })
         try {
             repeat(STEPS) {
                 val token = accessToken()
-                val round = respond(input, tools, token, stop, piece, last = false)
-                    ?: respond(input, tools, accessToken(rejected = token), stop, piece, last = true)!!
+                val round = respond(input, tools, token, stop, piece, last = false, quick)
+                    ?: respond(input, tools, accessToken(rejected = token), stop, piece, last = true, quick)!!
                 if (tools == null || round.calls.isEmpty()) return
                 // Kept as they came, so ChatGPT can pick up where it stopped.
                 round.items.forEach { input.put(it) }
@@ -321,11 +321,13 @@ class ChatGPT(private val store: Store, private val places: Places = Places(), p
     }
 
     /** One response. Null when the token was rejected and it is worth trying a new one. */
-    private fun respond(input: JSONArray, tools: Tools?, token: String, stop: Stop, piece: (String) -> Unit, last: Boolean): Round? {
+    private fun respond(input: JSONArray, tools: Tools?, token: String, stop: Stop, piece: (String) -> Unit, last: Boolean, quick: Boolean = false): Round? {
         val body = JSONObject().put("model", chosenModel(token) ?: if (last) throw Problem(Kind.SIGN_IN) else return null)
             .put("instructions", INSTRUCTIONS)
             .put("input", input)
             .put("store", false).put("stream", true)
+        // Spoken questions: less thinking first, so the answer starts sooner.
+        if (quick && !quickRefused) body.put("reasoning", JSONObject().put("effort", "low"))
         if (tools != null) {
             body.put("instructions", WITH_TOOLS + "\n\n" + tools.guide).put("tools", JSONArray(tools.definitions))
                 // Nothing is stored at OpenAI, so ChatGPT's own notes travel with the chat between tool steps.
@@ -342,6 +344,11 @@ class ChatGPT(private val store: Store, private val places: Places = Places(), p
         c.outputStream.use { it.write(body.toString().toByteArray()) }
         val status = c.responseCode
         if (status == 401 && !last) return null
+        if (status == 400 && quick && !quickRefused) {
+            note("answer: 400 with less thinking, asking without it")
+            quickRefused = true
+            return respond(input, tools, token, stop, piece, last)
+        }
         if (status != 200) {
             model = null
             val error = json(c.errorStream)
@@ -374,6 +381,9 @@ class ChatGPT(private val store: Store, private val places: Places = Places(), p
         throw Problem(Kind.OFFLINE)
     }
 
+    /** The model said no to less thinking. */
+    @Volatile private var quickRefused = false
+
     /** OpenAI lists the models this account can use, best choice first. Null when the token was rejected. */
     private fun chosenModel(token: String): String? {
         model?.let { return it }
@@ -387,6 +397,7 @@ class ChatGPT(private val store: Store, private val places: Places = Places(), p
         val slug = (0 until all.length()).map { all.getJSONObject(it) }.firstOrNull { it.text("visibility") == "list" }?.text("slug")
             ?: throw Problem(Kind.NOT_ALLOWED, "Your ChatGPT plan has no model that Graphite can use.")
         model = slug
+        note("model: $slug")
         return slug
     }
 

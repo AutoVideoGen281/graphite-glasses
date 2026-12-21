@@ -3,7 +3,7 @@ import { Alert, Animated, Appearance, Easing, Linking, Platform, Pressable, Scro
 import Svg, { Path } from 'react-native-svg';
 
 import { refreshAccount, useAccount, useConnect } from './account';
-import { Choice, Graphite, USAGE } from './graphite';
+import { Choice, Graphite, USAGE, VoiceChoice } from './graphite';
 import { Busy, Button, ChatGPTLogo, chooseLook, FadeIn, Icon, IconName, RoundButton, Text, Title, useFit, useLook } from './look';
 import { useGlasses } from './Pairing';
 import { useTelegram } from './telegram';
@@ -65,6 +65,10 @@ export function Settings({ onBack, onSetUp, onSignedOut, onTelegram }: { onBack:
               <Text size={15} mute>{telegram.state === 'connected' ? 'On' : telegram.state === 'off' || telegram.state === 'unavailable' ? 'Off' : 'Setting up'}</Text>
               <Icon name="next" size={18} color={l.mute} />
             </View>} />
+        </Section>
+
+        <Section title="Voice">
+          <VoiceRows />
         </Section>
 
         <Section title="Appearance">
@@ -189,6 +193,26 @@ function AppearanceRows() {
         <Row key={c.id} role="radio" checked={c.id === choice} title={c.title} onPress={() => pick(c.id)}
           start={<Icon name={c.icon} size={21} color={l.mute} />}
           end={c.id === choice ? <Icon name="check" size={22} color={l.ink} bold /> : <View style={{ width: 22 }} />} />
+      ))}
+    </View>
+  );
+}
+
+const VOICES: { id: VoiceChoice; title: string }[] = [{ id: 'female', title: 'Female' }, { id: 'male', title: 'Male' }];
+/** The voice the glasses answer with. Picking one says a short sample on the phone. */
+function VoiceRows() {
+  const l = useLook();
+  const [choice, setChoice] = useState<VoiceChoice>(() => Graphite.voice());
+  const pick = (v: VoiceChoice) => {
+    setChoice(v);
+    Graphite.setVoice(v);
+    Graphite.previewVoice(v);
+  };
+  return (
+    <View accessibilityRole="radiogroup" accessibilityLabel="Voice">
+      {VOICES.map((v) => (
+        <Row key={v.id} role="radio" checked={v.id === choice} title={v.title} onPress={() => pick(v.id)}
+          end={v.id === choice ? <Icon name="check" size={22} color={l.ink} bold /> : <View style={{ width: 22 }} />} />
       ))}
     </View>
   );

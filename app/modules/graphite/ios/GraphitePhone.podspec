@@ -11,10 +11,12 @@ Pod::Spec.new do |s|
   s.static_framework = true
   s.dependency 'ExpoModulesCore'
   s.source_files   = '**/*.swift'
-  s.resources      = 'LukasKit/*.pcm'
-  s.frameworks     = 'CoreBluetooth', 'AuthenticationServices', 'Network', 'Security', 'ImageIO', 'UniformTypeIdentifiers', 'AVFoundation'
+  # Speech comes from scripts/get-speech.sh, in a folder git ignores: the models, the voices, sherpa-onnx's frameworks
+  # and its Swift file (Vendor/sherpa/SherpaOnnx.swift, picked up by source_files).
+  s.resources      = ['LukasKit/*.pcm', 'Vendor/models/*.bin', 'Vendor/piper']
+  s.frameworks     = 'CoreBluetooth', 'AuthenticationServices', 'Network', 'Security', 'ImageIO', 'UniformTypeIdentifiers', 'AVFoundation', 'Accelerate'
   # Telegram's library. scripts/get-tdlib.sh puts it here; it isn't in git.
-  s.vendored_frameworks = 'Vendor/TDLibFramework.xcframework'
+  s.vendored_frameworks = ['Vendor/TDLibFramework.xcframework', 'Vendor/whisper.xcframework', 'Vendor/SherpaOnnxC.xcframework', 'Vendor/onnxruntime.xcframework']
   s.libraries      = 'c++', 'z'
   s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES' }
 end

@@ -66,4 +66,53 @@ int main(){
  sw=LOW;loop();delay(35);int before=writes;loop();
  assert(writes==before&&!requested);wipe();
  puts("PASS new press stops further speaker writes during playback");
+
+ // Open reply: pieces with n=0, then type 20 with the total.
+ auto ends=[](int n){Frame e;e.make(ENDS5,turn,0,n);return e;};
+ fresh();record();commit();sent.clear();spin(300);
+ bool says=false;for(auto &p:sent)if(p[1]==READY&&p[10]==1)says=true;
+ assert(says);sent.clear();
+ for(int k=0;k<64;k++)inject(packet(ANSWER,k,0,turn));
+ assert(stage==WAITING&&open5&&!expected);
+ inject(packet(ANSWER,64,0,turn));assert(stage==PLAYING&&!expected);
+ for(int k=65;k<150;k++)inject(packet(ANSWER,k,0,turn));
+ inject(packet(ANSWER,150,151,turn));assert(got==150);
+ inject(ends(0));inject(ends(149));inject(ends(1201));assert(!expected);
+ inject(ends(150));assert(expected==150);
+ for(int i=0;i<400&&stage!=IDLE;i++)loop();
+ assert(stage==IDLE&&writes==158);wipe();
+ puts("PASS open reply starts before its total is known and plays every piece");
+
+ fresh();record();commit();
+ for(int k=0;k<100;k++){delay(12);inject(packet(ANSWER,k,0,turn));}
+ assert(stage==WAITING);
+ inject(ends(100));
+ for(int i=0;i<400&&stage!=IDLE;i++)loop();
+ assert(stage==IDLE&&writes==108);wipe();
+ puts("PASS open reply arriving slower than it plays waits for its total");
+
+ fresh();record();commit();
+ for(int k=0;k<70;k++)inject(packet(ANSWER,k,0,turn));
+ assert(stage==PLAYING);
+ for(int i=0;i<200&&!hold5;i++)loop();
+ assert(hold5&&index4==70);
+ int dry=writes;
+ for(int k=70;k<109;k++)inject(packet(ANSWER,k,0,turn));
+ spin(5);assert(hold5&&writes==dry);
+ inject(packet(ANSWER,109,0,turn));spin(5);assert(!hold5&&writes>dry);
+ inject(ends(110));
+ for(int i=0;i<400&&stage!=IDLE;i++)loop();
+ assert(stage==IDLE&&writes==118);wipe();
+ puts("PASS open reply that runs dry refills 0.4 s before going on");
+
+ fresh();record();commit();
+ for(int k=0;k<70;k++)if(k!=30)inject(packet(ANSWER,k,0,turn));
+ sent.clear();spin(200);
+ bool asked=false;
+ for(auto &p:sent){Frame f;memcpy(f.b,p.data(),N);if((p[1]==19||p[1]==MISSING)&&f.get(6,2)==30&&f.get(8,2)==0&&(p[10]&1))asked=true;}
+ assert(asked&&stage==WAITING);
+ inject(packet(ANSWER,30,0,turn));inject(ends(70));
+ for(int i=0;i<400&&stage!=IDLE;i++)loop();
+ assert(stage==IDLE&&writes==78);wipe();
+ puts("PASS open reply gap is asked for with n=0 and repaired");
 }

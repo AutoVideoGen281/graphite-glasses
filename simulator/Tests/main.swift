@@ -7,26 +7,50 @@ let clip = stride(from: 0, to: pcm.count, by: 2).map { Int16(bitPattern: UInt16(
 final class Phone {
     let glasses = GlassesEngine()
     var loseVoice: Set<Int> = [], loseReply: Set<Int> = [], cutAfter = Int.max
-    var plays: [[Int16]] = [], done = 0, sent: [Data] = [], confirms: [Bool] = [], heardSamples = 0
+    var plays: [[Int16]] = [], done = 0, canceled = 0, sent: [Data] = [], confirms: [Bool] = [], heardSamples = 0, asked = 0
+    /// For open replies: when playing started, and when the phone had made the last of the sound.
+    var began: Date?, madeAll: Date?, loseTotal = 0
     private(set) var link: PhoneLink!
 
-    init() {
+    /// `thinking`: how long the answer takes, like speech to text and ChatGPT. `sound`: what the answer is.
+    /// `open`: the glasses take an open reply. `at`: the sound is made in 0.25 s chunks, chunk i after this many seconds.
+    init(thinking: Double = 0, sound: [Int16] = clip, open: Bool = false, at: ((Int) -> Double)? = nil) {
+        glasses.openReply = open
+        glasses.begin = { self.began = Date(); self.plays.append([]) }
+        glasses.feed = { self.plays[self.plays.count - 1] += $0 }
         glasses.send = { d in
             if let f = G4.Frame(d), f.kind == 1, self.loseVoice.remove(f.k) != nil { return }
             DispatchQueue.main.async { self.link.receive(d) }
         }
         glasses.play = { self.plays.append($0); DispatchQueue.main.async { self.glasses.soundFinished() } }
         link = PhoneLink(
-            answer: { self.heardSamples = $0.count; return clip },
+            stream: { voice, reply in
+                self.heardSamples = voice.count
+                self.asked += 1
+                guard let at else {
+                    if thinking == 0 { reply.add(sound); reply.end(); self.madeAll = Date(); return }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + thinking) { reply.add(sound); reply.end(); self.madeAll = Date() }
+                    return
+                }
+                let chunks = stride(from: 0, to: sound.count, by: 4000).map { Array(sound[$0..<min($0 + 4000, sound.count)]) }
+                for (i, chunk) in chunks.enumerated() {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + thinking + at(i)) {
+                        reply.add(chunk)
+                        if i == chunks.count - 1 { reply.end(); self.madeAll = Date() }
+                    }
+                }
+                if chunks.isEmpty { reply.end() }
+            },
             write: { d, confirm in
                 self.sent.append(d)
                 self.confirms.append(confirm)
                 let f = G4.Frame(d)!
                 if f.kind == 3, f.k >= self.cutAfter { return }
+                if f.kind == 20, self.loseTotal > 0 { self.loseTotal -= 1; DispatchQueue.main.async { if self.link.waiting { self.link.confirmed() } }; return }
                 if f.kind != 3 || self.loseReply.remove(f.k) == nil { self.glasses.receive(d) }
                 DispatchQueue.main.async { if self.link.waiting { self.link.confirmed() } }
             },
-            report: { if $0 == .played { self.done += 1 } })
+            report: { if $0 == .played { self.done += 1 } else if $0 == .canceled { self.canceled += 1 } })
         link.connected()
     }
     func turn() { glasses.press(); glasses.release(voice: [Int16](repeating: 0, count: 8000)) }
@@ -96,3 +120,64 @@ precondition(e.link.turn == 0, "FAILED: an older turn was accepted")
 e.link.receive(G4.packet(10, 1, 1))
 precondition(e.link.turn == 1, "FAILED: turn numbers must wrap around")
 print("PASS turn numbers wrap around")
+
+let slow = Phone(thinking: 3)
+slow.turn()
+wait("a slow answer still plays") { slow.done == 1 && slow.plays.count == 1 }
+precondition(slow.asked == 1, "FAILED: the answer was asked for \(slow.asked) times")
+print("PASS the glasses wait for a slow answer, and it is asked for once")
+
+let none = Phone(thinking: 0.5, sound: [])
+none.turn()
+wait("no answer cancels the turn") { none.canceled == 1 && none.glasses.stage == .idle }
+precondition(none.plays.isEmpty, "FAILED: something played")
+precondition(none.sent.contains { G4.Frame($0)?.kind == 18 }, "FAILED: the glasses weren't told")
+
+
+
+// Open replies: the glasses start playing while the phone is still making the sound.
+let o = Phone(open: true)
+o.turn()
+wait("an open reply plays") { o.done == 1 && o.plays.count == 1 }
+let openNoise = zip(o.plays[0], clip).reduce(0.0) { $0 + pow(Double($1.0) - Double($1.1), 2) }
+precondition(o.plays[0].count == clip.count && 10 * log10(signal / openNoise) > 20, "FAILED: the open reply was damaged")
+let total = o.sent.compactMap(G4.Frame.init).filter { $0.kind == 20 }
+precondition(total.count == 1 && total[0].n == 166, "FAILED: the total was \(total.map(\.n))")
+precondition(o.sent.compactMap(G4.Frame.init).filter { $0.kind == 3 }.allSatisfy { $0.n == 0 }, "FAILED: open pieces must have n = 0")
+precondition(o.confirms.indices.filter { o.confirms[$0] } == [0, 20, 40, 60, 80, 100, 120, 140, 160, 167], "FAILED: wrong pieces confirmed")
+print("PASS an open reply sends pieces with n = 0, then the total, confirmed")
+
+let ol = Phone(open: true)
+ol.loseVoice = [0, 7]
+ol.loseReply = [0, 40, 41, 165]
+ol.turn()
+wait("lost pieces of an open reply are asked for again") { ol.done == 1 && ol.plays.first?.count == clip.count }
+
+let lostTotal = Phone(open: true)
+lostTotal.loseTotal = 1
+lostTotal.turn()
+wait("a lost total is asked for again") { lostTotal.done == 1 && lostTotal.plays.first?.count == clip.count }
+
+let fast = Phone(open: true, at: { Double($0) * 0.2 })
+fast.turn()
+wait("sound made faster than it plays starts before it is all made") { fast.done == 1 }
+precondition(fast.began! < fast.madeAll! && fast.glasses.stalls == 0 && fast.plays[0].count == clip.count, "FAILED: began \(fast.began!.timeIntervalSince(fast.madeAll!)) s after it was all made, \(fast.glasses.stalls) stalls")
+print("PASS it started \(String(format: "%.2f", fast.madeAll!.timeIntervalSince(fast.began!))) s before the phone had made it all, with no stalls")
+
+let slowMade = Phone(open: true, at: { Double($0) * 0.4 })
+slowMade.turn()
+wait("sound made slower than it plays waits for the total") { slowMade.done == 1 }
+precondition(slowMade.began! >= slowMade.madeAll! && slowMade.glasses.stalls == 0 && slowMade.plays[0].count == clip.count, "FAILED: it started early")
+print("PASS it didn't start early and never ran dry")
+
+let dry = Phone(open: true, at: { $0 < 3 ? Double($0) * 0.01 : 1.5 })
+dry.turn()
+wait("an open reply that runs dry waits for more, then plays it all") { dry.done == 1 }
+precondition(dry.glasses.stalls == 1 && dry.plays[0].count == clip.count, "FAILED: \(dry.glasses.stalls) stalls")
+print("PASS it ran dry once and played every piece")
+
+let old121 = Phone(open: false, at: { Double($0) * 0.05 })
+old121.turn()
+wait("glasses without open replies still get the whole reply, made in chunks") { old121.done == 1 && old121.plays.first?.count == clip.count }
+precondition(old121.sent.compactMap(G4.Frame.init).filter { $0.kind == 3 }.allSatisfy { $0.n == 166 } && !old121.sent.contains { G4.Frame($0)?.kind == 20 }, "FAILED: old glasses got an open reply")
+print("PASS old glasses get exactly the old messages")

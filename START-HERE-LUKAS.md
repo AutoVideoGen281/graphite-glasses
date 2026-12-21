@@ -12,7 +12,8 @@ We are building AI glasses that work with a phone. The glasses listen and speak,
 
 - The iPhone and Android apps connect over real Bluetooth and play a recorded reply, also with the phone locked.
 - We tested them with "pretend glasses", a Mac program that acts as the glasses. No real board has been tested.
-- The main app supports typed chat. The glasses voice bench still uses a recording and has no camera or wake word.
+- The main app answers out loud: the glasses' voice goes to Whisper on the phone, then ChatGPT, then a Piper voice. The answer plays while ChatGPT is still writing it, with the new [open reply](protocol/BLUETOOTH.md#open-reply). The small test apps still use the recording. There is no camera or wake word yet.
+- What changed in your sketch for the open reply, and what to check on the board, is in [the voice report](docs/voice-report.md#for-lukas-the-firmware-change).
 
 We kept your phone kit, revision 1.2.1, unchanged in `lukas-kit`. The iPhone app and the Mac program use its message and sound code. The Bluetooth connection is our own, and the Android app is a new version in Kotlin that produces exactly the same bytes as your kit.
 

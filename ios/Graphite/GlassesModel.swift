@@ -28,7 +28,9 @@ final class GlassesModel: ObservableObject {
             problem = "The test sound is missing from the app"
             return
         }
-        connection = GlassesConnection(clip: clip.samples) { [weak self] u in
+        // This test app always answers with Lukas's test sound.
+        let samples = clip.samples
+        connection = GlassesConnection(answer: { _, done in done(samples) }) { [weak self] u in
             MainActor.assumeIsolated { self?.heard(u) }
         }
         connection?.startLooking()

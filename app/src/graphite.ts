@@ -7,6 +7,8 @@ export type Glasses = { state: 'off' | 'blocked' | 'looking' | 'connecting' | 'c
 export type Account = { signedIn: boolean; planOn: boolean; email?: string | null };
 export type Problem = 'canceled' | 'declined' | 'signIn' | 'planOff' | 'notAllowed' | 'limit' | 'offline' | 'busy' | 'other';
 export type Choice = 'light' | 'dark' | 'system';
+/** The voice the glasses answer with. */
+export type VoiceChoice = 'female' | 'male';
 /** A photo or video attached in the chat, copied into the app's own folder. Duration is in seconds. */
 export type ChatFile = { uri: string; kind: 'photo' | 'video'; width: number; height: number; duration: number };
 export type Line = { role: 'user' | 'assistant'; text: string; files?: ChatFile[] };
@@ -33,6 +35,10 @@ declare class GraphiteModule extends NativeModule<{
   setSetUp(done: boolean): void;
   look(): Choice;
   setLook(look: Choice): void;
+  voice(): VoiceChoice;
+  setVoice(voice: VoiceChoice): void;
+  /** Says a short sample in that voice on the phone's speaker. */
+  previewVoice(voice: VoiceChoice): void;
   chats(): string;
   saveChats(json: string): void;
   /** iPhone: light, dark or system. Android: light or dark. */

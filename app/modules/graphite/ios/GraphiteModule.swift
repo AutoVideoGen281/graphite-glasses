@@ -4,7 +4,9 @@ import UIKit
 /// Lives as long as the app, not the screen. The glasses must keep working while the phone is locked.
 private enum Phone {
     static let gpt = ChatGPT(store: KeychainStore(), places: places)
-    static let glasses = Glasses()
+    static let connectors = Connectors(telegram: telegram)
+    static let voice = Voice(gpt: gpt, connectors: connectors)
+    static let glasses = Glasses(voice: voice)
     static let telegram: TelegramAccount = {
         #if targetEnvironment(simulator)
         // A stand-in for testing the screens: the code is 12345. This isn't in the app for phones.
@@ -84,6 +86,10 @@ public final class GraphiteModule: Module {
 
         Function("look") { UserDefaults.standard.string(forKey: "look") ?? "system" }
         Function("setLook") { (look: String) in UserDefaults.standard.set(look, forKey: "look") }
+        // The glasses' voice: female or male.
+        Function("voice") { Phone.voice.speaker.choice }
+        Function("setVoice") { (which: String) in Phone.voice.speaker.choice = which }
+        Function("previewVoice") { (which: String) in Phone.voice.preview(which) }
         // Saved chats stay on this phone. They aren't put in iCloud backups.
         Function("chats") { () -> String in (try? String(contentsOf: Self.chatsFile, encoding: .utf8)) ?? "[]" }
         Function("saveChats") { (json: String) in
@@ -126,10 +132,10 @@ public final class GraphiteModule: Module {
                     let messages = Attachments.messages(lines)
                     // The attachments ChatGPT may send: those of the newest question that has any.
                     let files = lines.last(where: { !$0.files.isEmpty })?.files ?? []
-                    let tools = Phone.telegram.status.state == "connected" ? TelegramTools(account: Phone.telegram, files: files) { d in
+                    let tools = Phone.connectors.tools(files: files, aloud: false) { d in
                         Phone.drafts.add(d)
                         self.sendEvent("draft", Self.draft(d, turn: id, state: "waiting"))
-                    } : nil
+                    }
                     try await Phone.gpt.ask(messages, tools: tools) { tell(["text": $0]) }
                     tell(["done": true])
                 } catch let p as ChatGPT.Problem { tell(["problem": p.kind.rawValue, "message": p.message]) } catch { tell(["done": true]) }

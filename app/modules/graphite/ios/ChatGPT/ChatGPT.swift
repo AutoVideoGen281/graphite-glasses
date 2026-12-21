@@ -73,6 +73,8 @@ actor ChatGPT {
     private var account: Account?
     private var refreshing: Task<String, Error>?
     private var model: String?
+    /// The model said no to less thinking.
+    private var quickRefused = false
 
     init(store: Store, places: Places = Places(), session: URLSession = ChatGPT.session()) {
         self.store = store
@@ -304,10 +306,11 @@ actor ChatGPT {
 
     /// Sends the chat and reports the answer piece by piece. Returns when ChatGPT says it is complete.
     /// With tools, ChatGPT may ask the phone to run some first. Their results go back to it until it answers.
-    func ask(_ chat: [Message], tools: Tools? = nil, piece: @escaping @Sendable (String) -> Void) async throws {
+    /// `quick`: less thinking first, so a spoken answer starts sooner.
+    func ask(_ chat: [Message], tools: Tools? = nil, quick: Bool = false, piece: @escaping @Sendable (String) -> Void) async throws {
         var input: [Any] = chat.map(\.item)
         for _ in 0..<Self.steps {
-            let (calls, items, spoke) = try await respond(input, tools, piece: piece)
+            let (calls, items, spoke) = try await respond(input, tools, quick: quick, piece: piece)
             guard let tools, !calls.isEmpty else { return }
             // Kept as they came, so ChatGPT can pick up where it stopped.
             input += items
@@ -327,13 +330,18 @@ actor ChatGPT {
     struct Call { let id: String; let name: String; let arguments: String }
 
     /// One response. Returns the tools ChatGPT wants run and everything it produced.
-    private func respond(_ input: [Any], _ tools: Tools?, piece: @escaping @Sendable (String) -> Void) async throws -> ([Call], [Any], Bool) {
+    private func respond(_ input: [Any], _ tools: Tools?, quick: Bool, piece: @escaping @Sendable (String) -> Void) async throws -> ([Call], [Any], Bool) {
         var token = try await accessToken()
         var answer: URLSession.AsyncBytes, status: Int
-        (answer, status) = try await send(input, tools, token)
+        (answer, status) = try await send(input, tools, token, quick: quick)
         if status == 401 {
             token = try await accessToken(force: true)
-            (answer, status) = try await send(input, tools, token)
+            (answer, status) = try await send(input, tools, token, quick: quick)
+        }
+        if status == 400, quick, !quickRefused {
+            // This model doesn't take less thinking. Ask normally from now on.
+            quickRefused = true
+            (answer, status) = try await send(input, tools, token, quick: false)
         }
         guard status == 200 else {
             model = nil
@@ -368,7 +376,7 @@ actor ChatGPT {
         throw Problem(.offline)
     }
 
-    private func send(_ input: [Any], _ tools: Tools?, _ token: String) async throws -> (URLSession.AsyncBytes, Int) {
+    private func send(_ input: [Any], _ tools: Tools?, _ token: String, quick: Bool) async throws -> (URLSession.AsyncBytes, Int) {
         var r = URLRequest(url: URL(string: places.api + "/responses")!)
         r.httpMethod = "POST"
         r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -381,6 +389,7 @@ actor ChatGPT {
             "store": false,
             "stream": true,
         ]
+        if quick, !quickRefused { body["reasoning"] = ["effort": "low"] }
         if let tools {
             body["instructions"] = Self.withTools + "\n\n" + tools.guide
             body["tools"] = (try? JSONSerialization.jsonObject(with: tools.definitions)) ?? []

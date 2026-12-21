@@ -21,7 +21,6 @@ import java.util.concurrent.Executors
 /** Lives as long as the app, not the screen. The glasses must keep working when the screen is gone. */
 internal class Phone(context: Context) {
     val gpt = ChatGPT(SafeStore(context), places(context), note = { Log.i("Graphite", it) })
-    val glasses = Glasses(context)
     val saved = context.getSharedPreferences("graphite", Context.MODE_PRIVATE)!!
     // A stand-in for testing the screens (the code is 12345): only in builds for testing, and only after
     // adb shell run-as com.graphiteglasses.graphite touch files/fake-telegram
@@ -29,6 +28,9 @@ internal class Phone(context: Context) {
         if ((context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 && java.io.File(context.filesDir, "fake-telegram").exists()) FakeTelegram()
         else TDLibTelegram(context, SafeStore(context))
     val drafts = Drafts()
+    val connectors = Connectors(telegram)
+    val voice = Voice(context, gpt, connectors)
+    val glasses = Glasses(context, voice)
     val attachments = Attachments(context)
 
     companion object {
@@ -122,6 +124,10 @@ class GraphiteModule : Module() {
 
         Function("look") { phone.saved.getString("look", "system") }
         Function("setLook") { look: String -> phone.saved.edit().putString("look", look).apply() }
+        // The glasses' voice: female or male.
+        Function("voice") { phone.voice.speaker.choice }
+        Function("setVoice") { which: String -> phone.voice.speaker.choice = which }
+        Function("previewVoice") { which: String -> phone.voice.preview(which) }
         // Saved chats stay on this phone, in the app's own private folder.
         Function("chats") { java.io.File(context.filesDir, "chats.json").takeIf { it.exists() }?.readText() ?: "[]" }
         Function("saveChats") { json: String ->
@@ -180,10 +186,10 @@ class GraphiteModule : Module() {
                     val messages = phone.attachments.messages(lines)
                     // The attachments ChatGPT may send: those of the newest question that has any.
                     val files = lines.lastOrNull { it.files.isNotEmpty() }?.files ?: emptyList()
-                    val tools = if (phone.telegram.status.state == "connected") TelegramTools(phone.telegram, files) { d ->
+                    val tools = phone.connectors.tools(files, aloud = false) { d ->
                         phone.drafts.add(d)
                         sendEvent("draft", draft(d, id))
-                    } else null
+                    }
                     phone.gpt.ask(messages, stop, tools) { tell("text" to it) }
                     tell("done" to true)
                 } catch (e: CancellationException) {

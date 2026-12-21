@@ -30,7 +30,9 @@ class GlassesModel(private val context: Context) : GlassesConnection.Listener {
     var replies by mutableStateOf(0)
         private set
 
-    private val connection = GlassesConnection(context, testClip(), this)
+    // This test app always answers with Lukas's test sound.
+    private val clip = testClip()
+    private val connection = GlassesConnection(context, answer = { _, done -> done(clip) }, listener = this)
 
     private fun allowed() = NEEDED.all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
 

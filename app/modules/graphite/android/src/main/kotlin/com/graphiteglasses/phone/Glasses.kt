@@ -12,11 +12,9 @@ import android.os.Looper
 import com.graphiteglasses.app.FoundGlasses
 import com.graphiteglasses.app.GlassesConnection
 import com.graphiteglasses.app.link.PhoneLink
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 
 /** Finds the glasses, connects, and connects again when the link is lost. Call it on the main thread. */
-class Glasses(private val context: Context) : GlassesConnection.Listener {
+internal class Glasses(private val context: Context, private val voice: Voice) : GlassesConnection.Listener {
     var state = "off"
         private set
     var problem: String? = null
@@ -24,7 +22,7 @@ class Glasses(private val context: Context) : GlassesConnection.Listener {
     var onChange: (() -> Unit)? = null
 
     private val main = Handler(Looper.getMainLooper())
-    private val connection by lazy { GlassesConnection(context, testClip(), this) }
+    private val connection by lazy { GlassesConnection(context, voice::answer, this) }
     private var wanted = false
     private val again = Runnable { look() }
 
@@ -89,12 +87,8 @@ class Glasses(private val context: Context) : GlassesConnection.Listener {
         main.postDelayed(again, 7_000.takeIf { problem == "Couldn't search for glasses" }?.toLong() ?: 1_500)
     }
 
-    override fun onTurn(event: PhoneLink.Event) = Unit
-
-    /** Until speech works, the glasses' button still plays Lukas's test sound. */
-    private fun testClip(): ShortArray {
-        val bytes = context.resources.openRawResource(R.raw.ptt_test_reply_16k).use { it.readBytes() }
-        return ShortArray(bytes.size / 2).also { ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(it) }
+    override fun onTurn(event: PhoneLink.Event) {
+        if (event == PhoneLink.Event.CANCELED) voice.cancel()
     }
 
     companion object {

@@ -30,6 +30,19 @@ For the host regression suite, use Swift, a C++17 compiler and Python 3. For bot
 
 Omit --android for Swift only. The host driver replaces Arduino peripherals, Bluetooth callbacks and time. It runs the sketch and each app's PhoneLink in separate processes and compares the exact reply bytes with [the reference](../protocol/test-frames.bin). The harness supplies acknowledgement events. It does not test real CoreBluetooth or Android GATT scheduling, notifications while locked, OS permissions, or the speakers.
 
+## Open reply • 21 December 2026
+
+The board can now start speaking before the phone knows how long the answer is, so the answer plays while ChatGPT is still writing it. The rules are in [the protocol](../protocol/BLUETOOTH.md#open-reply):
+
+- READY says the board can take an open reply.
+- The phone sends pieces with `n` = 0, then type 20 with the total.
+- Playback starts with 65 pieces in a row that arrived at least as fast as they play. Otherwise it waits for the total.
+- When playback runs dry, it waits for 40 pieces (0.4 s) before going on.
+
+Build with `-DGRAPHITE_OPEN_REPLY=0` for a board that behaves exactly like revision 1.2.1. The host suite runs both boards against both phone links. The smoke test adds four open-reply checks. Not yet measured on hardware. Details are in [the voice report](../docs/voice-report.md).
+
+If `kotlinc` isn't installed, the Android half of the suite can use the Kotlin compiler Gradle already downloaded, or `brew install kotlin`.
+
 ## Phase 1 verification • 20 December 2026
 
 - Both phone implementations matched all 166 reference packets and requested acknowledgement for every twentieth sequential packet and the last packet. The tests check each received microphone block's starting sample and require the decoded test reply to exceed 15 dB signal-to-noise against the fixture.

@@ -36,15 +36,16 @@ Numbers are little-endian.
 |---|---|---|
 | 1 | Glasses | One piece of the wearer's voice. `k` is the piece, `n` is 0, at most 800 pieces |
 | 2 | Glasses | One piece of a photo. Not used yet |
-| 3 | Phone | One piece of the spoken reply, `k` of `n` |
+| 3 | Phone | One piece of the spoken reply, `k` of `n`. In an open reply, `n` is 0 |
 | 10 | Glasses | "That was everything." `k` is the number of voice pieces, `n` the photo size in bytes, or 0 |
 | 11 | Phone | "Voice piece `k` is missing, send it again" |
 | 12 | Phone | "Photo piece `k` is missing, send it again" |
 | 13 | Phone | "I have everything" |
-| 14 | Glasses | "Ready for the reply." Repeated until the first piece arrives |
-| 15, 19 | Glasses | "These reply pieces are missing." `n` is the total. If the first content bit is 0, only piece `k` is missing. Otherwise bit `i` means piece `k + i` is missing. Type 19 requests gaps below the highest received piece while data is arriving. Type 15 requests any remaining gaps, including the tail, after a lull |
+| 14 | Glasses | "Ready for the reply." Repeated until the first piece arrives. Content bit 0 set: "I can take an open reply" |
+| 15, 19 | Glasses | "These reply pieces are missing." `n` is the total, or 0 while an open reply has no total yet. If the first content bit is 0, only piece `k` is missing. Otherwise bit `i` means piece `k + i` is missing. Type 19 requests gaps below the highest received piece while data is arriving. Type 15 requests any remaining gaps, including the tail, after a lull |
 | 17 | Glasses | "I finished playing" |
 | 18 | Either | "Cancel this turn" |
+| 20 | Phone | "The open reply has `n` pieces." Only in an open reply, after its last piece |
 
 ## Sound
 
@@ -60,6 +61,17 @@ Numbers are little-endian.
 4. The glasses say they are ready (14).
 5. The phone sends the reply (3) and resends missing pieces when asked (15 or 19).
 6. The glasses play it and say they are done (17). A8 queues playback on release, without a second tap. Even at the cap it waits for release. It can start with at least 65 contiguous blocks, no known gap and enough estimated buffer for the rest. Shorter answers wait for completion. A missing block pauses further output until repaired. Type 17 marks the end of the firmware playback routine, not a measured acoustic event.
+
+## Open reply
+
+The phone can start sending the reply before it knows how long it is, so the glasses can start speaking while ChatGPT is still writing. Both sides must support it. Glasses that don't, and phones that don't, keep the steps above unchanged.
+
+1. Glasses that can take an open reply set content bit 0 in every type 14. Older glasses send 0 there.
+2. The phone then sends pieces as the sound is made: type 3 with `k` counting from 0 and `n` = 0. Each piece is the same IMA ADPCM block as above. Confirm every twentieth piece. There can be pauses between pieces while the phone makes more sound.
+3. After the last piece the phone sends type 20 with `n` = the number of pieces, confirmed. From then on it is a normal reply of `n` pieces. Pieces sent again keep `n` = 0.
+4. While there is no total, type 19 works as above with `n` = 0. After a lull the glasses send type 15 with `n` = 0, `k` = the first piece they don't have, and the gaps below the highest piece they have. The phone sends again any listed piece it has already sent, and type 20 again if the reply has ended. If the first content bit is 0 and `k` hasn't been sent yet, there is nothing to send.
+5. The glasses may start playing once they have at least 65 pieces in a row with no gap, and those pieces arrived at least as fast as they play (at most 9 ms a piece). Otherwise they wait for type 20 and use the rule in step 6 of One turn. If playback reaches a piece that hasn't arrived, it pauses until it has 40 pieces (0.4 s) in a row ahead, or the whole reply.
+6. An open reply is at most 1200 pieces (12 s), like any reply. The glasses ignore type 20 when `n` is 0, above 1200, or not above the highest piece they already have, and ignore pieces with `n` > 0 in an open reply.
 
 ## Rules when something goes wrong
 
