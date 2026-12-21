@@ -1,5 +1,5 @@
 import { BlurView } from 'expo-blur';
-import { ReactNode, useEffect, useRef, useState } from 'react';
+import { ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   Animated, Easing, Platform, Pressable, StyleSheet, Text as RNText, TextProps, TextStyle, useColorScheme, useWindowDimensions, View, ViewStyle,
 } from 'react-native';
@@ -22,7 +22,21 @@ const white: Look = {
   start: require('../assets/glasses/start-white.webp'), gpt: require('../assets/glasses/gpt-white.webp'), wait: require('../assets/glasses/wait-white.webp'),
   lost: require('../assets/glasses/lost-white.webp'), home: require('../assets/glasses/home-white.webp'), spin: require('../assets/glasses/spin-white.mp4'),
 };
-export const useLook = () => (useColorScheme() === 'light' ? white : black);
+/** The look picked in Settings. Light and Dark are used as picked: on Android, React Native can come back
+ * with the phone's look after the screen is closed and opened again, so only Same as phone asks the phone. */
+let chosen: 'system' | 'light' | 'dark' = 'system';
+const watchers = new Set<() => void>();
+export function chooseLook(c: 'system' | 'light' | 'dark') {
+  if (c === chosen) return;
+  chosen = c;
+  watchers.forEach((w) => w());
+}
+const watch = (w: () => void) => { watchers.add(w); return () => { watchers.delete(w); }; };
+export function useLook() {
+  const picked = useSyncExternalStore(watch, () => chosen);
+  const phone = useColorScheme();
+  return (picked === 'system' ? phone : picked) === 'light' ? white : black;
+}
 
 /** The design is drawn 390 wide. `s` fits it to this phone. */
 export function useFit() {
@@ -106,6 +120,11 @@ const lines = {
   sun: 'M8.2 12a3.8 3.8 0 1 0 7.6 0a3.8 3.8 0 1 0-7.6 0M12 3.5v1.8M12 18.7v1.8M3.5 12h1.8M18.7 12h1.8M6 6l1.3 1.3M16.7 16.7L18 18M6 18l1.3-1.3M16.7 7.3L18 6',
   moon: 'M19.6 14.3A8 8 0 1 1 9.7 4.4a6.4 6.4 0 0 0 9.9 9.9Z',
   phone: 'M8.5 3.5h7a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2ZM10.8 17.6h2.4',
+  next: 'M9.5 5.5L16 12l-6.5 6.5',
+  close: 'M7.5 7.5l9 9M16.5 7.5l-9 9',
+  play: 'M9.5 7.8v8.4l6.8-4.2Z',
+  /** A paper plane, for messages. */
+  plane: 'M20.5 3.8L3.6 10.6l6.1 2.3M20.5 3.8l-3.2 15.8-7.6-6.7M20.5 3.8L9.7 12.9v5.6l3-3.1',
 };
 export type IconName = keyof typeof lines;
 export function Icon({ name, color, size = 22, bold }: { name: IconName; color?: string; size?: number; bold?: boolean }) {

@@ -40,6 +40,14 @@
     },
     "plugins": [
       "expo-video",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Graphite lets you attach photos and videos to a chat.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ],
       "expo-font",
       "expo-system-ui",
       [
@@ -62,7 +70,8 @@
           }
         }
       ],
-      "./plugins/icons"
+      "./plugins/icons",
+      "./plugins/telegram"
     ]
   }
 }

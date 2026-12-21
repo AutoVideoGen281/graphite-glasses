@@ -116,6 +116,43 @@ class ChatGPTTest {
 
     private fun signIn2Refused() { gpt.signOut(); fails(Kind.OTHER) { signIn() } }
 
+    @Test fun photosAndTelegram() {
+        signIn()
+        val seen = StringBuffer()
+        gpt.ask(listOf(ChatGPT.Message("user", "what is this", listOf("data:image/jpeg;base64,AAAA")))) { seen.append(it) }
+        assertTrue(seen.toString(), seen.contains("what is this +1 image"))
+
+        val telegram = FakeTelegram()
+        telegram.connect(); telegram.enter("phone", "+961 3 123456"); telegram.enter("code", "12345")
+        assertEquals("connected", telegram.status.state)
+        val drafts = java.util.concurrent.CopyOnWriteArrayList<Draft>()
+        val video = Attachment("/tmp/v.mp4", Attachment.Kind.VIDEO, 720, 1280, 4)
+        val tools = TelegramTools(telegram, listOf(video)) { drafts += it }
+        val told = StringBuffer()
+        gpt.ask(listOf(ChatGPT.Message("user", "tell Sara saying I'm running late")), tools = tools) { told.append(it) }
+        assertEquals("Sara Haddad", drafts.single().chat.name)
+        assertEquals("I'm running late", drafts.single().text)
+        assertTrue("nothing attached unless asked", drafts.single().files.isEmpty())
+        assertTrue("ChatGPT sends nothing", telegram.sent.isEmpty())
+        assertTrue(told.toString(), told.startsWith("Looking.\n\nDone:") && "waiting for the person to tap Send" in told)
+
+        gpt.ask(listOf(ChatGPT.Message("user", "send it to Family saying look", listOf("data:image/jpeg;base64,AAAA"))), tools = tools) {}
+        assertEquals("group", drafts[1].chat.kind)
+        assertEquals(listOf(video), drafts[1].files)
+        val nobody = StringBuffer()
+        gpt.ask(listOf(ChatGPT.Message("user", "send it to Zed saying hi")), tools = tools) { nobody.append(it) }
+        assertTrue(drafts.size == 2 && "Nobody matched" in nobody)
+        mode("loop=1"); fails(Kind.OTHER, "a tool loop that never ends") { gpt.ask(listOf(ChatGPT.Message("user", "x")), tools = tools) {} }
+
+        val waiting = Drafts(); waiting.add(drafts[0])
+        assertNotNull(waiting.take(drafts[0].id)); assertNull("only once", waiting.take(drafts[0].id))
+        assertTrue(telegram.send(drafts[0])); assertEquals(1, telegram.sent.size)
+        assertEquals("That step is over.", telegram.enter("phone", "1"))
+        telegram.disconnect(); assertEquals("off", telegram.status.state)
+        val off = tools.run("find_telegram_chat", """{"query":"Sara"}""")
+        assertEquals("Telegram isn’t connected.", org.json.JSONObject(off).getString("error"))
+    }
+
     companion object {
         private lateinit var base: String
         private lateinit var server: Process

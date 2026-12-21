@@ -1,9 +1,10 @@
 """A pretend OpenAI for tests. It signs real ID tokens and checks every rule from the sign-in docs.
-Run: python3 fake_openai.py PORT. Change its behaviour with GET /mode?name=value."""
+Run: python3 fake_openai.py PORT [HOST]. Change its behaviour with GET /mode?name=value.
+HOST is the name the app reaches it by: the Android emulator reaches this Mac as 10.0.2.2."""
 import base64, hashlib, http.server, json, subprocess, sys, tempfile, time, urllib.parse as U, uuid
 
 PORT = int(sys.argv[1])
-BASE = f"http://127.0.0.1:{PORT}"
+BASE = f"http://{sys.argv[2] if len(sys.argv) > 2 else '127.0.0.1'}:{PORT}"
 KEY = tempfile.NamedTemporaryFile(suffix=".pem").name
 subprocess.run(["openssl", "genrsa", "-out", KEY, "2048"], check=True, capture_output=True)
 N = bytes.fromhex(subprocess.run(["openssl", "rsa", "-in", KEY, "-noout", "-modulus"], check=True, capture_output=True, text=True).stdout.split("=")[1].strip())
@@ -87,17 +88,48 @@ class H(http.server.BaseHTTPRequestHandler):
             b = json.loads(raw)
             if mode.get("expire"): mode.pop("expire"); live["access"] = "gone"
             if self.headers["Authorization"] != f"Bearer {live['access']}": return self.out(401, {"detail": "no"})
-            assert b["store"] is False and b["stream"] is True and b["model"] == "gpt-test" and set(b) == {"model", "instructions", "input", "store", "stream"}, b
+            keys = {"model", "instructions", "input", "store", "stream"} | ({"tools", "include"} if "tools" in b else set())
+            assert b["store"] is False and b["stream"] is True and b["model"] == "gpt-test" and set(b) == keys, b
             if mode.get("status"): return self.out(int(mode["status"]), {"error": {"code": mode.get("code")}} if mode.get("code") else {"detail": "x"})
             self.send_response(200); self.send_header("Content-Type", "text/event-stream"); self.send_header("Connection", "close"); self.end_headers()
             say = lambda e: (self.wfile.write(f"event: {e['type']}\ndata: {json.dumps(e, ensure_ascii=False)}\n\n".encode()), self.wfile.flush())
             say({"type": "response.created"})
-            for w in f"You said: {b['input'][-1]['content']} ✓ ({len(b['input'])})".split(" "):
+            if "tools" in b: return self.tools(b, say)
+            last = b['input'][-1]['content']
+            if isinstance(last, list):
+                last = " ".join(p["text"] for p in last if p["type"] == "input_text") + f" +{sum(p['type'] == 'input_image' for p in last)} image"
+            for w in f"You said: {last} ✓ ({len(b['input'])})".split(" "):
                 say({"type": "response.output_text.delta", "delta": w + " "}); time.sleep(float(mode.get("slow", 0.01)))
             if mode.get("cut"): return
             if mode.get("failed"): return say({"type": "response.failed", "response": {"error": {"code": mode["failed"]}}})
             say({"type": "response.completed"}); return
         self.out(404, {})
+
+    def tools(self, b, say):
+        """Plays a Telegram request: find the person, prepare the message, then answer with what the phone said."""
+        assert b["include"] == ["reasoning.encrypted_content"] and "Telegram" in b["instructions"], b
+        assert {t["name"] for t in b["tools"]} == {"find_telegram_chat", "prepare_telegram_message"}, b["tools"]
+        user = [i for i in b["input"] if i.get("role") == "user"][-1]["content"]
+        words = user if isinstance(user, str) else " ".join(p["text"] for p in user if p["type"] == "input_text")
+        images = 0 if isinstance(user, str) else sum(p["type"] == "input_image" for p in user)
+        outs = [i for i in b["input"] if i.get("type") == "function_call_output"]
+        item = lambda i: say({"type": "response.output_item.done", "item": i})
+        def call(name, args):
+            item({"type": "function_call", "id": "fc_" + uuid.uuid4().hex[:6], "call_id": "call_" + uuid.uuid4().hex[:6], "name": name, "arguments": json.dumps(args), "status": "completed"})
+            say({"type": "response.completed"})
+        if mode.get("loop"): return call("find_telegram_chat", {"query": "x"})
+        if not outs:
+            item({"type": "reasoning", "id": "rs_1", "summary": [], "encrypted_content": "secret-notes"})
+            say({"type": "response.output_text.delta", "delta": "Looking."})
+            return call("find_telegram_chat", {"query": words.split(" to ")[-1].split(" ")[0] if " to " in words else "Sara"})
+        # ChatGPT's own notes must come back with the tool results.
+        assert any(i.get("type") == "reasoning" and i.get("encrypted_content") == "secret-notes" for i in b["input"]), b["input"]
+        found = json.loads(outs[0]["output"])
+        if len(outs) == 1 and found.get("chats"):
+            return call("prepare_telegram_message", {"chat_id": found["chats"][0]["chat_id"], "text": words.split("saying ")[-1], "attach": images > 0})
+        for w in f"Done: {outs[-1]['output']}".split(" "):
+            say({"type": "response.output_text.delta", "delta": w + " "})
+        say({"type": "response.completed"})
 
 
 class Server(http.server.ThreadingHTTPServer):

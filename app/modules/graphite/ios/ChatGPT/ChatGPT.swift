@@ -33,14 +33,38 @@ actor ChatGPT {
         var planOn: Bool { signedIn && scopes.contains(ChatGPT.planScope) }
     }
 
-    struct Message { let role: String; let text: String }
+    /// `images` are small JPEGs as data URLs, only on the newest question.
+    struct Message {
+        let role: String
+        let text: String
+        var images: [String] = []
+
+        var item: [String: Any] {
+            guard !images.isEmpty else { return ["role": role, "content": text] }
+            return ["role": role, "content": [["type": "input_text", "text": text]] + images.map { ["type": "input_image", "image_url": $0] }]
+        }
+    }
+
+    /// What ChatGPT may ask the phone to do. `definitions` is the JSON list of tools, `guide` is added to the instructions.
+    protocol Tools: Sendable {
+        var definitions: Data { get }
+        var guide: String { get }
+        /// Never throws: a problem is told to ChatGPT in the result, so it can tell the person.
+        func run(_ name: String, _ arguments: String) async -> String
+    }
 
     static let planScope = "chatgpt.tokens.use.direct"
     static let scopes = "openid profile email offline_access resource.invoke \(planScope)"
     static let instructions = """
     You are the assistant in Graphite, the phone app for a pair of smart glasses. \
     Answer in plain text without Markdown. Keep answers short unless the person asks for more. \
-    In this chat you only get text: you can't see photos, search the web, use other apps or remember earlier chats.
+    You can see photos the person attaches. You can't search the web, use other apps or remember earlier chats.
+    """
+    static let withTools = """
+    You are the assistant in Graphite, the phone app for a pair of smart glasses. \
+    Answer in plain text without Markdown. Keep answers short unless the person asks for more. \
+    You can see photos the person attaches. You can't search the web or remember earlier chats. \
+    You can only use other apps through the tools you are given.
     """
 
     private let places: Places
@@ -279,13 +303,37 @@ actor ChatGPT {
     // MARK: Asking
 
     /// Sends the chat and reports the answer piece by piece. Returns when ChatGPT says it is complete.
-    func ask(_ chat: [Message], piece: @escaping @Sendable (String) -> Void) async throws {
+    /// With tools, ChatGPT may ask the phone to run some first. Their results go back to it until it answers.
+    func ask(_ chat: [Message], tools: Tools? = nil, piece: @escaping @Sendable (String) -> Void) async throws {
+        var input: [Any] = chat.map(\.item)
+        for _ in 0..<Self.steps {
+            let (calls, items, spoke) = try await respond(input, tools, piece: piece)
+            guard let tools, !calls.isEmpty else { return }
+            // Kept as they came, so ChatGPT can pick up where it stopped.
+            input += items
+            for c in calls {
+                let output = await tools.run(c.name, c.arguments)
+                input.append(["type": "function_call_output", "call_id": c.id, "output": output])
+            }
+            // Text from before a tool ran is kept apart from what comes after.
+            if spoke { piece("\n\n") }
+        }
+        throw Problem(.other, "ChatGPT took too many steps for that. Try asking more simply.")
+    }
+
+    /// The most times one question may go back and forth with the tools.
+    static let steps = 6
+
+    struct Call { let id: String; let name: String; let arguments: String }
+
+    /// One response. Returns the tools ChatGPT wants run and everything it produced.
+    private func respond(_ input: [Any], _ tools: Tools?, piece: @escaping @Sendable (String) -> Void) async throws -> ([Call], [Any], Bool) {
         var token = try await accessToken()
         var answer: URLSession.AsyncBytes, status: Int
-        (answer, status) = try await send(chat, token)
+        (answer, status) = try await send(input, tools, token)
         if status == 401 {
             token = try await accessToken(force: true)
-            (answer, status) = try await send(chat, token)
+            (answer, status) = try await send(input, tools, token)
         }
         guard status == 200 else {
             model = nil
@@ -294,14 +342,21 @@ actor ChatGPT {
             let body = Self.object(data)
             throw Self.problem(status, (body["error"] as? [String: Any])?["code"] as? String)
         }
+        var calls: [Call] = [], items: [Any] = [], spoke = false
         do {
             for try await line in answer.lines {
                 guard line.hasPrefix("data:") else { continue }
                 let e = Self.object(Data(line.dropFirst(5).utf8))
                 switch e["type"] as? String {
                 case "response.output_text.delta", "response.refusal.delta":
-                    if let d = e["delta"] as? String, !d.isEmpty { piece(d) }
-                case "response.completed": return
+                    if let d = e["delta"] as? String, !d.isEmpty { spoke = true; piece(d) }
+                case "response.output_item.done":
+                    guard let item = e["item"] as? [String: Any] else { break }
+                    items.append(item)
+                    if item["type"] as? String == "function_call", let id = item["call_id"] as? String, let name = item["name"] as? String {
+                        calls.append(Call(id: id, name: name, arguments: item["arguments"] as? String ?? "{}"))
+                    }
+                case "response.completed": return (calls, items, spoke)
                 case "response.incomplete": throw Problem(.other, "ChatGPT stopped before the end.")
                 case "response.failed":
                     throw Self.problem(0, ((e["response"] as? [String: Any])?["error"] as? [String: Any])?["code"] as? String)
@@ -313,19 +368,26 @@ actor ChatGPT {
         throw Problem(.offline)
     }
 
-    private func send(_ chat: [Message], _ token: String) async throws -> (URLSession.AsyncBytes, Int) {
+    private func send(_ input: [Any], _ tools: Tools?, _ token: String) async throws -> (URLSession.AsyncBytes, Int) {
         var r = URLRequest(url: URL(string: places.api + "/responses")!)
         r.httpMethod = "POST"
         r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
         r.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-        r.httpBody = try JSONSerialization.data(withJSONObject: [
+        var body: [String: Any] = [
             "model": try await chosenModel(token),
             "instructions": Self.instructions,
-            "input": chat.map { ["role": $0.role, "content": $0.text] },
+            "input": input,
             "store": false,
             "stream": true,
-        ] as [String: Any])
+        ]
+        if let tools {
+            body["instructions"] = Self.withTools + "\n\n" + tools.guide
+            body["tools"] = (try? JSONSerialization.jsonObject(with: tools.definitions)) ?? []
+            // Nothing is stored at OpenAI, so ChatGPT's own notes travel with the chat between tool steps.
+            body["include"] = ["reasoning.encrypted_content"]
+        }
+        r.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (bytes, response) = try await online { try await self.session.bytes(for: r) }
         return (bytes, (response as? HTTPURLResponse)?.statusCode ?? 0)
     }
