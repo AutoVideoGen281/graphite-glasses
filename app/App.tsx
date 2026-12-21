@@ -10,17 +10,18 @@ import { ChatScreen } from './src/ChatScreen';
 import { ChatsScreen } from './src/ChatsScreen';
 import { Graphite } from './src/graphite';
 import { Home } from './src/Home';
-import { LookFade, Screens } from './src/look';
+import { LookFade, Screens, useLook } from './src/look';
 import { applyLook, iconFor, Settings } from './src/Settings';
 import { Setup } from './src/Setup';
+import { TelegramScreen } from './src/TelegramScreen';
 import { useChat } from './src/useChat';
 
 SplashScreen.preventAutoHideAsync();
 // Before the first screen is drawn, so it never shows the wrong one first.
-if (Graphite.look() !== 'system') applyLook(Graphite.look());
+applyLook(Graphite.look());
 refreshAccount();
 
-type Screen = 'setup' | 'home' | 'chat' | 'chats' | 'settings';
+type Screen = 'setup' | 'home' | 'chat' | 'chats' | 'settings' | 'telegram';
 
 export default function App() {
   const [loaded, failed] = useFonts({
@@ -30,6 +31,7 @@ export default function App() {
   });
   const [screen, setScreen] = useState<Screen>(() => (Graphite.isSetUp() ? 'home' : 'setup'));
   const chat = useChat();
+  const look = useLook();
   const home = useCallback(() => setScreen('home'), []);
   const ready = loaded || !!failed;
 
@@ -38,7 +40,7 @@ export default function App() {
   useEffect(() => { if (Graphite.isSetUp()) Graphite.startGlasses(); }, []);
   useEffect(() => {
     if (screen === 'setup' || screen === 'home') return;
-    const s = BackHandler.addEventListener('hardwareBackPress', () => { setScreen(screen === 'chats' ? 'chat' : 'home'); return true; });
+    const s = BackHandler.addEventListener('hardwareBackPress', () => { setScreen(screen === 'chats' ? 'chat' : screen === 'telegram' ? 'settings' : 'home'); return true; });
     return () => s.remove();
   }, [screen, home]);
 
@@ -53,13 +55,15 @@ export default function App() {
   if (!ready) return null;
   return (
     <SafeAreaProvider>
-      <StatusBar style="auto" />
+      <StatusBar style={look.dark ? 'light' : 'dark'} />
       <Screens name={screen}>
         {screen === 'setup' && <Setup onDone={() => { Graphite.setSetUp(true); Graphite.startGlasses(); home(); }} />}
         {screen === 'home' && <Home onAsk={() => setScreen('chat')} onSettings={() => setScreen('settings')} />}
         {screen === 'chat' && <ChatScreen chat={chat} onBack={home} onChats={() => setScreen('chats')} />}
         {screen === 'chats' && <ChatsScreen chat={chat} onBack={() => setScreen('chat')} onOpen={(id) => { chat.open(id); setScreen('chat'); }} />}
-        {screen === 'settings' && <Settings onBack={home} onSignedOut={chat.clear} onSetUp={() => { Graphite.stopGlasses(); Graphite.setSetUp(false); setScreen('setup'); }} />}
+        {screen === 'settings' && <Settings onBack={home} onSignedOut={chat.clear} onTelegram={() => setScreen('telegram')}
+          onSetUp={() => { Graphite.stopGlasses(); Graphite.setSetUp(false); setScreen('setup'); }} />}
+        {screen === 'telegram' && <TelegramScreen onBack={() => setScreen('settings')} />}
       </Screens>
       <LookFade />
     </SafeAreaProvider>

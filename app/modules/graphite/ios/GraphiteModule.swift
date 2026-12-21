@@ -5,6 +5,14 @@ import UIKit
 private enum Phone {
     static let gpt = ChatGPT(store: KeychainStore(), places: places)
     static let glasses = Glasses()
+    static let telegram: TelegramAccount = {
+        #if targetEnvironment(simulator)
+        // A stand-in for testing the screens: the code is 12345. This isn't in the app for phones.
+        if ProcessInfo.processInfo.environment["GRAPHITE_FAKE_TELEGRAM"] != nil { return FakeTelegram() }
+        #endif
+        return TDLibTelegram(store: KeychainStore())
+    }()
+    static let drafts = Drafts()
 
     private static var places: ChatGPT.Places {
         #if targetEnvironment(simulator)
@@ -14,6 +22,26 @@ private enum Phone {
         }
         #endif
         return .init()
+    }
+}
+
+/// A line of the open chat, as the screens send it.
+struct Line: Record {
+    @Field var role = "user"
+    @Field var text = ""
+    @Field var files: [ChatFile] = []
+}
+struct ChatFile: Record {
+    @Field var uri = ""
+    @Field var kind = "photo"
+    @Field var width = 0
+    @Field var height = 0
+    @Field var duration = 0.0
+
+    /// Only files in the app's attachments folder, found by name: the folder's full path changes when the app is updated.
+    var attachment: Attachment? {
+        guard let path = Attachments.here(uri)?.path else { return nil }
+        return Attachment(path: path, kind: kind == "video" ? .video : .photo, width: width, height: height, duration: Int(duration.rounded()))
     }
 }
 
@@ -33,12 +61,13 @@ public final class GraphiteModule: Module {
 
     public func definition() -> ModuleDefinition {
         Name("Graphite")
-        Events("glasses", "answer")
+        Events("glasses", "answer", "telegram", "draft")
 
         OnCreate { [weak self] in
             DispatchQueue.main.async {
                 Phone.glasses.onChange = { [weak self] in if let self { self.sendEvent("glasses", self.glasses()) } }
             }
+            Phone.telegram.onChange = { [weak self] s in self?.sendEvent("telegram", s.dictionary as [String: Any]) }
         }
         OnDestroy {
             self.lock.withLock { self.answers.values.forEach { $0.cancel() } }
@@ -87,13 +116,21 @@ public final class GraphiteModule: Module {
         Function("cancelSignIn") { self.signingIn?.cancel() }
         AsyncFunction("signOut") { () async -> Bool in await Phone.gpt.signOut() }
 
-        Function("ask") { (id: String, chat: [[String: String]]) in
+        Function("ask") { (id: String, chat: [Line]) in
             let tell: @Sendable ([String: Any]) -> Void = { self.sendEvent("answer", $0.merging(["id": id]) { a, _ in a }) }
+            let lines = chat.map { (role: $0.role, text: $0.text, files: $0.files.compactMap(\.attachment)) }
             let task = Task {
                 // iOS gives a question that is on its way some time to finish after the person leaves the app.
                 let time = await UIApplication.shared.beginBackgroundTask(withName: "answer")
                 do {
-                    try await Phone.gpt.ask(chat.map { .init(role: $0["role"] ?? "user", text: $0["text"] ?? "") }) { tell(["text": $0]) }
+                    let messages = Attachments.messages(lines)
+                    // The attachments ChatGPT may send: those of the newest question that has any.
+                    let files = lines.last(where: { !$0.files.isEmpty })?.files ?? []
+                    let tools = Phone.telegram.status.state == "connected" ? TelegramTools(account: Phone.telegram, files: files) { d in
+                        Phone.drafts.add(d)
+                        self.sendEvent("draft", Self.draft(d, turn: id, state: "waiting"))
+                    } : nil
+                    try await Phone.gpt.ask(messages, tools: tools) { tell(["text": $0]) }
                     tell(["done": true])
                 } catch let p as ChatGPT.Problem { tell(["problem": p.kind.rawValue, "message": p.message]) } catch { tell(["done": true]) }
                 self.lock.withLock { _ = self.answers.removeValue(forKey: id) }
@@ -102,5 +139,45 @@ public final class GraphiteModule: Module {
             self.lock.withLock { self.answers[id] = task }
         }
         Function("stopAnswer") { (id: String) in self.lock.withLock { self.answers[id] }?.cancel() }
+
+        // Telegram
+        Function("telegram") { () -> [String: Any?] in Phone.telegram.status.dictionary }
+        Function("connectTelegram") { Phone.telegram.connect() }
+        AsyncFunction("telegramEnter") { (step: String, value: String) async -> String? in await Phone.telegram.enter(step, value) }
+        AsyncFunction("disconnectTelegram") { () async in await Phone.telegram.disconnect() }
+        // Only the person sends: this is what the Send button calls.
+        Function("sendDraft") { (id: String) in
+            Task {
+                guard let d = Phone.drafts.take(id) else {
+                    return self.sendEvent("draft", ["id": id, "state": "failed", "message": "This message expired. Ask again to send it."])
+                }
+                let time = await UIApplication.shared.beginBackgroundTask(withName: "telegram")
+                self.sendEvent("draft", ["id": id, "state": "sending"])
+                do {
+                    let done = try await Phone.telegram.send(d)
+                    self.sendEvent("draft", ["id": id, "state": done ? "sent" : "queued"])
+                } catch {
+                    // It can be tried again.
+                    Phone.drafts.add(d)
+                    let why = (error as? TelegramProblem)?.message ?? "Telegram didn’t send it. Try again."
+                    self.sendEvent("draft", ["id": id, "state": "failed", "message": why])
+                }
+                await UIApplication.shared.endBackgroundTask(time)
+            }
+        }
+        Function("cancelDraft") { (id: String) in
+            _ = Phone.drafts.take(id)
+            self.sendEvent("draft", ["id": id, "state": "canceled"])
+        }
+
+        // Photos and videos attached in the chat are copied into the app's own folder, so they stay with the chat.
+        AsyncFunction("keepFile") { (uri: String) async -> String? in await Attachments.keep(uri)?.absoluteString }
+        Function("forgetFiles") { (keep: [String]) in Attachments.forget(keeping: keep) }
+        Function("attachmentsFolder") { Attachments.folder.absoluteString }
+    }
+
+    private static func draft(_ d: Draft, turn: String, state: String) -> [String: Any] {
+        ["id": d.id, "turn": turn, "state": state, "to": d.chat.name, "kind": d.chat.kind, "text": d.text,
+         "files": d.files.map { ["uri": URL(fileURLWithPath: $0.path).absoluteString, "kind": $0.kind.rawValue] }]
     }
 }

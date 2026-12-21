@@ -67,7 +67,24 @@ class ChatGPT(private val store: Store, private val places: Places = Places(), p
         }
     }
 
-    class Message(val role: String, val text: String)
+    /** [images] are small JPEGs as data URLs, only on the newest question. */
+    class Message(val role: String, val text: String, val images: List<String> = emptyList()) {
+        fun item(): JSONObject = JSONObject().put("role", role).put("content",
+            if (images.isEmpty()) text
+            else JSONArray(listOf(JSONObject().put("type", "input_text").put("text", text)) +
+                images.map { JSONObject().put("type", "input_image").put("image_url", it) }))
+    }
+
+    /** What ChatGPT may ask the phone to do. [definitions] is the JSON list of tools, [guide] is added to the instructions. */
+    interface Tools {
+        val definitions: String
+        val guide: String
+        /** Never throws: a problem is told to ChatGPT in the result, so it can tell the person. */
+        fun run(name: String, arguments: String): String
+    }
+
+    private class Call(val id: String, val name: String, val arguments: String)
+    private class Round(val calls: List<Call>, val items: List<JSONObject>, val spoke: Boolean)
 
     interface Store {
         fun read(name: String): String?
@@ -272,11 +289,28 @@ class ChatGPT(private val store: Store, private val places: Places = Places(), p
 
     // Asking
 
-    /** Sends the chat and reports the answer piece by piece. Returns when ChatGPT says it is complete. */
-    fun ask(chat: List<Message>, stop: Stop = Stop(), piece: (String) -> Unit) {
+    /**
+     * Sends the chat and reports the answer piece by piece. Returns when ChatGPT says it is complete.
+     * With tools, ChatGPT may ask the phone to run some first. Their results go back to it until it answers.
+     */
+    fun ask(chat: List<Message>, stop: Stop = Stop(), tools: Tools? = null, piece: (String) -> Unit) {
+        val input = JSONArray(chat.map { it.item() })
         try {
-            val token = accessToken()
-            if (!answer(chat, token, stop, piece, last = false)) answer(chat, accessToken(rejected = token), stop, piece, last = true)
+            repeat(STEPS) {
+                val token = accessToken()
+                val round = respond(input, tools, token, stop, piece, last = false)
+                    ?: respond(input, tools, accessToken(rejected = token), stop, piece, last = true)!!
+                if (tools == null || round.calls.isEmpty()) return
+                // Kept as they came, so ChatGPT can pick up where it stopped.
+                round.items.forEach { input.put(it) }
+                for (c in round.calls) {
+                    if (stop.stopped) throw CancellationException()
+                    input.put(JSONObject().put("type", "function_call_output").put("call_id", c.id).put("output", tools.run(c.name, c.arguments)))
+                }
+                // Text from before a tool ran is kept apart from what comes after.
+                if (round.spoke) piece("\n\n")
+            }
+            throw Problem(Kind.OTHER, "ChatGPT took too many steps for that. Try asking more simply.")
         } catch (e: IOException) {
             throw if (stop.stopped) CancellationException() else Problem(Kind.OFFLINE)
         } catch (p: Problem) {
@@ -286,12 +320,17 @@ class ChatGPT(private val store: Store, private val places: Places = Places(), p
         }
     }
 
-    /** False when the token was rejected and it is worth trying a new one. */
-    private fun answer(chat: List<Message>, token: String, stop: Stop, piece: (String) -> Unit, last: Boolean): Boolean {
-        val body = JSONObject().put("model", chosenModel(token) ?: if (last) throw Problem(Kind.SIGN_IN) else return false)
+    /** One response. Null when the token was rejected and it is worth trying a new one. */
+    private fun respond(input: JSONArray, tools: Tools?, token: String, stop: Stop, piece: (String) -> Unit, last: Boolean): Round? {
+        val body = JSONObject().put("model", chosenModel(token) ?: if (last) throw Problem(Kind.SIGN_IN) else return null)
             .put("instructions", INSTRUCTIONS)
-            .put("input", JSONArray(chat.map { JSONObject().put("role", it.role).put("content", it.text) }))
+            .put("input", input)
             .put("store", false).put("stream", true)
+        if (tools != null) {
+            body.put("instructions", WITH_TOOLS + "\n\n" + tools.guide).put("tools", JSONArray(tools.definitions))
+                // Nothing is stored at OpenAI, so ChatGPT's own notes travel with the chat between tool steps.
+                .put("include", JSONArray(listOf("reasoning.encrypted_content")))
+        }
         val c = connect(places.api + "/responses")
         stop.connection = c
         if (stop.stopped) throw CancellationException()
@@ -302,20 +341,30 @@ class ChatGPT(private val store: Store, private val places: Places = Places(), p
         c.setRequestProperty("Accept", "text/event-stream")
         c.outputStream.use { it.write(body.toString().toByteArray()) }
         val status = c.responseCode
-        if (status == 401 && !last) return false
+        if (status == 401 && !last) return null
         if (status != 200) {
             model = null
             val error = json(c.errorStream)
             note("answer: $status ${why(error)}")
             throw problem(status, error.optJSONObject("error")?.text("code"))
         }
+        val calls = mutableListOf<Call>()
+        val items = mutableListOf<JSONObject>()
+        var spoke = false
         c.inputStream.bufferedReader().useLines { lines ->
             for (line in lines) {
                 if (!line.startsWith("data:")) continue
                 val e = runCatching { JSONObject(line.substring(5)) }.getOrNull() ?: continue
                 when (e.text("type")) {
-                    "response.output_text.delta", "response.refusal.delta" -> e.text("delta")?.takeIf { it.isNotEmpty() && !stop.stopped }?.let(piece)
-                    "response.completed" -> return true
+                    "response.output_text.delta", "response.refusal.delta" ->
+                        e.text("delta")?.takeIf { it.isNotEmpty() && !stop.stopped }?.let { spoke = true; piece(it) }
+                    "response.output_item.done" -> e.optJSONObject("item")?.let { item ->
+                        items += item
+                        val id = item.text("call_id")
+                        val name = item.text("name")
+                        if (item.text("type") == "function_call" && id != null && name != null) calls += Call(id, name, item.text("arguments") ?: "{}")
+                    }
+                    "response.completed" -> return Round(calls, items, spoke)
                     "response.incomplete" -> throw Problem(Kind.OTHER, "ChatGPT stopped before the end.")
                     "response.failed" -> throw problem(0, e.optJSONObject("response")?.optJSONObject("error")?.text("code"))
                     "error" -> throw problem(0, e.text("code") ?: e.optJSONObject("error")?.text("code"))
@@ -399,7 +448,13 @@ class ChatGPT(private val store: Store, private val places: Places = Places(), p
         const val SCOPES = "openid profile email offline_access resource.invoke $PLAN"
         const val INSTRUCTIONS = "You are the assistant in Graphite, the phone app for a pair of smart glasses. " +
             "Answer in plain text without Markdown. Keep answers short unless the person asks for more. " +
-            "In this chat you only get text: you can't see photos, search the web, use other apps or remember earlier chats."
+            "You can see photos the person attaches. You can't search the web, use other apps or remember earlier chats."
+        const val WITH_TOOLS = "You are the assistant in Graphite, the phone app for a pair of smart glasses. " +
+            "Answer in plain text without Markdown. Keep answers short unless the person asks for more. " +
+            "You can see photos the person attaches. You can't search the web or remember earlier chats. " +
+            "You can only use other apps through the tools you are given."
+        /** The most times one question may go back and forth with the tools. */
+        const val STEPS = 6
         private val OVER = setOf("invalid_grant", "invalid_refresh_token", "token_expired", "refresh_token_expired", "refresh_token_invalidated", "refresh_token_reused")
 
         private fun base64(b: ByteArray) = Base64.getUrlEncoder().withoutPadding().encodeToString(b)

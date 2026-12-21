@@ -10,6 +10,7 @@ android {
   namespace "com.graphiteglasses.phone"
   defaultConfig {
     minSdkVersion 33
+    consumerProguardFiles 'proguard-rules.pro'
     versionCode 1
     versionName "0.1.0"
   }
@@ -20,6 +21,9 @@ android {
 
 dependencies {
   implementation "androidx.browser:browser:1.9.0"
+  // Telegram's official library (TDLib), compiled from Telegram's code on GitHub's public servers and published on Maven Central.
+  // Only its JSON interface (org.drinkless.tdlib.JsonClient) is used, the same one the iPhone app uses.
+  implementation "dev.g000sha256:tdl-coroutines-android:19.0.0"
   testImplementation "junit:junit:4.13.2"
   testImplementation "org.json:json:20250517"
 }

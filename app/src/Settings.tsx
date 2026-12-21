@@ -4,17 +4,19 @@ import Svg, { Path } from 'react-native-svg';
 
 import { refreshAccount, useAccount, useConnect } from './account';
 import { Choice, Graphite, USAGE } from './graphite';
-import { Busy, Button, ChatGPTLogo, FadeIn, Icon, IconName, RoundButton, Text, Title, useFit, useLook } from './look';
+import { Busy, Button, ChatGPTLogo, chooseLook, FadeIn, Icon, IconName, RoundButton, Text, Title, useFit, useLook } from './look';
 import { useGlasses } from './Pairing';
+import { useTelegram } from './telegram';
 import { charge, chargeLength, panel } from './shapes';
 
-export function Settings({ onBack, onSetUp, onSignedOut }: { onBack: () => void; onSetUp: () => void; onSignedOut: () => void }) {
+export function Settings({ onBack, onSetUp, onSignedOut, onTelegram }: { onBack: () => void; onSetUp: () => void; onSignedOut: () => void; onTelegram: () => void }) {
   const l = useLook();
   const { top, bottom } = useFit();
   const account = useAccount();
   const { waiting, why, connect, cancel } = useConnect();
   const [note, setNote] = useState<string>();
   const glasses = useGlasses();
+  const telegram = useTelegram();
   const on = !!account?.planOn;
 
   const signOut = () => Alert.alert('Sign out of ChatGPT?', 'You can connect it again at any time.', [
@@ -56,6 +58,14 @@ export function Settings({ onBack, onSetUp, onSignedOut }: { onBack: () => void;
               </Section>
             ) : <View style={{ marginHorizontal: 20 }}><Button logo title="Continue with ChatGPT" onPress={() => { setNote(undefined); connect(); }} /></View>}
         </FadeIn>}
+
+        <Section title="Connectors">
+          <Row title="Telegram" onPress={onTelegram} start={<Icon name="plane" size={21} color={l.mute} />}
+            end={<View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Text size={15} mute>{telegram.state === 'connected' ? 'On' : telegram.state === 'off' || telegram.state === 'unavailable' ? 'Off' : 'Setting up'}</Text>
+              <Icon name="next" size={18} color={l.mute} />
+            </View>} />
+        </Section>
 
         <Section title="Appearance">
           <AppearanceRows />
@@ -152,7 +162,10 @@ const CHOICES: { id: Choice; title: string; icon: IconName }[] = [
   { id: 'system', title: 'Same as phone', icon: 'phone' }, { id: 'light', title: 'Light', icon: 'sun' }, { id: 'dark', title: 'Dark', icon: 'moon' },
 ];
 /** React Native tells every screen, the status bar and the keyboard. */
-export const applyLook = (c: Choice) => Appearance.setColorScheme(c === 'system' ? 'unspecified' : c);
+export function applyLook(c: Choice) {
+  chooseLook(c);
+  Appearance.setColorScheme(c === 'system' ? 'unspecified' : c);
+}
 /** The home screen icon follows the look too. Android can't follow the phone by itself, so it gets the phone's look now. */
 export function iconFor(c: Choice) {
   if (Platform.OS === 'ios') return Graphite.setIcon(c);
