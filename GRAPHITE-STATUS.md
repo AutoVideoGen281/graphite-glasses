@@ -1,5 +1,50 @@
 # Graphite • Team handoff for Michel and Lukas
-**21 December 2026 · Lebanon · Engineering and sourcing review**
+**22 December 2026 · Electronics and battery review (rev5b)**
+
+**Decision: document the candidate design for review only. No purchasing, charging, PCB fabrication or hardware release.** The project still has no physical glasses or board. The estimates below come from digital studies, not measurements. This update supersedes yesterday's battery estimate and hardware architecture preference; yesterday's phone test plan remains valid.
+
+## Electronics: present component choices
+
+| Function | Preferred part | Status |
+|---|---|---|
+| Main processor | ESP32-S31NRV16 | Preferred; firmware and hardware bring-up pending |
+| External flash | Winbond W25Q128JVPIQ (128 Mb) | Selected; WSON footprint checked |
+| Microphones | 2 × Infineon IM69D128S PDM | Preferred; acoustic and sourcing checks pending |
+| Bluetooth audio | Microchip IS2083BM-232 | Conditional; dedicated music/call processing to reduce power |
+| Speakers | 2 × Soberton SP-1308 | Preferred; acoustic fit and output must be measured |
+| Amplifiers | 2 × MAX98357AETE+T | Selected direction; limiter and power validated only in models |
+| Camera | Kai Lap KLT-PAA40-OV5640-1B V1.0, 5 MP autofocus | Conditional; exact pinout, sequencing, fit and AF current pending |
+| Main regulator | TI TPS63802DLAR | Selected direction; capacitor effective capacitance and transient response pending |
+| Audio regulator | TI TPS63900DSKR, proposed 3.6 V | Conditional; replaces unsuitable non-boosting LDO, needs complete configuration and electrical checks |
+| Charge controller | TI BQ21062 | Conditional; physically disconnected until cell data and charge interlocks are approved |
+| Temperature detection | TI TMP390A2 | Conditional; independent cutoff concept still needs hardware verification |
+| Dual-pack switchover (if used) | TI LM66200DRLR | Selected for dual candidate only; does not guarantee current sharing |
+
+The camera's proposed module uses 2.8 V I/O/analog/AF supply and external 1.5 V core supply. The earlier 1.8 V I/O assumption is corrected. The audio-chip interface has a proposed GPIO allocation, with an alternate I²S routing if the intended audio mixing is unsupported. Both remain conditional. Keep the existing D1 study separate from this proposal; no code or schematic changes are part of this handoff.
+
+## Battery: present options
+
+| Candidate | Capacity | Aged battery, ordinary use | Aged battery, heavy use |
+|---|---:|---:|---:|
+| Single Grepow GRP6011047 | 220 mAh | 9.6 h (adverse normal estimate ~8.5 h) | ~3.5 h |
+| Two Padre PD400947 | 260 mAh total | 10.8 h | ~3.9 h |
+
+These estimates assume the dedicated audio architecture and a mixed-use profile of about 50 voice turns, 20 photos, 90 minutes of music and 15 minutes of calls. They are not guarantees or a measured runtime; revised converter losses and actual audio duty cycle must be validated. The thinner dual-pack route requires each separately protected cell to carry the full possible load. The single-cell route is simpler and is preferred **if** the manufacturer confirms the finished protected pack fits the temple and meets the discharge, protection and temperature requirements. Supplier evidence remains outstanding; no purchase is authorized.
+
+## Remaining release gates
+
+- Manufacturer-backed protected-cell dimensions, continuous/pulse ratings over temperature and state of charge, recovery, charging and thermal protection.
+- Exact component supply, DC-bias capacitance, power transient/overshoot, default-off behavior, and electrical compatibility across supply states.
+- Audio chip I²S mixing/call support, unpowered-pin isolation and radio coexistence.
+- Camera module pinout, rail sequence, indicator interlock, complete image delivery, physical visibility and autonomy at 20% charge.
+- Actual layout, antenna clearance, fit, weight, native schematic checks and physical validation. The eight new rev5b software checks are arithmetic/logic tests, not electrical validation.
+
+**Michel:** continue the phone-side Graphite Lab tests described below. Keep the current app's protocol stable; the wearable electronics are not finalized and should not trigger a speculative app rewrite. **Lukas:** continue supplier and hardware review. Both review actual evidence before spending money.
+
+---
+
+## Previous handoff (21 December; superseded hardware and battery estimates retained for traceability)
+
 
 **Decision — run the current phone tests now. Hold purchases and PCB fabrication.** The team has demonstrated a recorded reply on locked phones with a Mac acting as the glasses. We still need to prove the complete experience with live AI, real microphones, open-ear speakers and a wearable power supply.
 
