@@ -82,6 +82,20 @@ class LinkTest {
         assertEquals(2, last().turn)
     }
 
+    @Test fun `the first piece of voice says the wearer started talking, once`() {
+        var talking = 0
+        link.onTalking = { talking++ }
+        link.connected()
+        for (k in 0..2) link.receive(Message.pack(Message.VOICE, 1, k))
+        assertEquals(1, talking)
+        assertEquals(0, sent.size)
+        press(1)
+        assertEquals(1, talking)
+        link.receive(Message.pack(Message.CANCEL, 1))
+        press(2)
+        assertEquals(2, talking)
+    }
+
     @Test fun `a canceled turn keeps its place until the last message is confirmed`() {
         link.connected()
         press(1)
@@ -190,6 +204,85 @@ class LinkTest {
         repeat(3) { streaming.confirmed() }
         assertEquals(listOf(3), sent.drop(9).map { Message.parse(it)!! }.filter { it.type == Message.REPLY }.map { it.k })
         assertEquals(Message.REPLY_ENDS, last().type)
+    }
+
+    /** A turn with this much voice, on glasses with these READY bits. Gives the voice the phone heard, and what [make] sent. */
+    private fun long(voice: Int, bits: Int, make: (PhoneLink.Reply) -> Unit): Int {
+        var heard = 0
+        var reply: PhoneLink.Reply? = null
+        val phone = PhoneLink(stream = { v, r -> heard = v.size; reply = r }, write = { bytes, confirm -> sent += bytes; confirms += confirm }, report = { events += it })
+        phone.connected()
+        press(1, phone, voice)
+        phone.confirmed()
+        phone.receive(Message.pack(Message.READY, 1, body = byteArrayOf(bits.toByte())))
+        reply?.let(make)
+        repeat(6100) { phone.confirmed() }
+        if (sent.isEmpty()) return heard
+        // The very last piece got lost: the glasses ask for it once they know the total.
+        val total = last().n
+        if (last().type == Message.REPLY_ENDS) {
+            phone.receive(Message.pack(Message.REPLY_MISSING, 1, total - 1, total))
+            assertEquals(total - 1, last().k)
+        }
+        return heard
+    }
+
+    @Test fun `a question of 5 minutes and an answer of 60 seconds fit`() {
+        assertEquals(30_000 * 160, long(30_000, 3) { r ->
+            assertEquals(6000 * 160, r.longest)
+            repeat(65) { _ -> r.add(ShortArray(16000)) }
+            r.end()
+        })
+        val pieces = sent.map { Message.parse(it)!! }.filter { it.type == Message.REPLY }
+        assertEquals((0 until 6000).toList() + 5999, pieces.map { it.k })
+        assertEquals(6000, sent.map { Message.parse(it)!! }.single { it.type == Message.REPLY_ENDS }.n)
+    }
+
+    @Test fun `older glasses never get more than 12 seconds`() {
+        for (bits in listOf(1, 2, 0)) {
+            sent.clear()
+            long(800, bits) { r ->
+                assertEquals(1200 * 160, r.longest)
+                repeat(20) { _ -> r.add(ShortArray(16000)) }
+                r.end()
+            }
+            assertEquals(1199, sent.map { Message.parse(it)!! }.filter { it.type == Message.REPLY }.maxOf { it.k })
+        }
+    }
+
+    @Test fun `a question longer than 5 minutes isn't taken`() {
+        assertEquals(0, long(30_001, 3) {})
+    }
+
+    @Test fun `the voice comes in order while the wearer talks, and lost pieces are asked for right away`() {
+        val whole = ShortArray(100 * 160) { (it % 5000).toShort() }
+        val pieces = List(100) { Message.pack(Message.VOICE, 1, it, 0, Adpcm.encode(whole, it)) }
+        val expected = List(100) { Adpcm.decode(Adpcm.encode(whole, it))!! }.reduce(ShortArray::plus)
+        var live = ShortArray(0)
+        var heard = ShortArray(0)
+        val phone = PhoneLink(stream = { v, _ -> heard = v }, write = { bytes, confirm -> sent += bytes; confirms += confirm }, report = { events += it })
+        phone.onVoice = { live += it }
+        phone.connected()
+        fun asked() = sent.map { Message.parse(it)!! }.filter { it.type == Message.VOICE_MISSING }.map { it.k }
+        for (k in 0 until 90) if (k !in listOf(10, 11, 50, 89)) { phone.receive(pieces[k]); phone.confirmed() }
+        // Piece 10 never came, so it is asked for again after 25 more, and not every time.
+        assertEquals(listOf(10, 10, 10, 10), asked())
+        assertEquals(10 * 160, live.size)
+        phone.receive(pieces[10]); phone.confirmed()
+        phone.receive(pieces[11]); phone.confirmed()
+        assertEquals(listOf(11, 50), asked().takeLast(2))
+        assertEquals(50 * 160, live.size)
+        for (k in 90 until 100) { phone.receive(pieces[k]); phone.confirmed() }
+        phone.receive(Message.pack(Message.END, 1, 100)); phone.confirmed()
+        assertEquals(50, last().k)
+        // After the end, each repaired piece brings the next question without another END.
+        phone.receive(pieces[50]); phone.confirmed()
+        assertEquals(89, last().k)
+        phone.receive(pieces[89]); phone.confirmed()
+        assertEquals(Message.ACCEPTED, last().type)
+        phone.receive(Message.pack(Message.READY, 1, body = byteArrayOf(3)))
+        assertArrayEquals(expected, live)
+        assertArrayEquals(expected, heard)
     }
 
     @Test fun `old glasses get the whole reply even when it is made in parts`() {

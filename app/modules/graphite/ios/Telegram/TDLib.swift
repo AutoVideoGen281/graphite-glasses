@@ -82,6 +82,8 @@ final class TDLibTelegram: TelegramAccount, @unchecked Sendable {
     // MARK: TDLib
 
     private func start() {
+        // Only errors. By default TDLib writes everything it does, chats included, to the app's output.
+        _ = td_execute(Self.text(["@type": "setLogVerbosityLevel", "new_verbosity_level": 1]))
         let id = td_create_client_id()
         lock.withLock { client = id }
         Self.receiver.add(id, self)

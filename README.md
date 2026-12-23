@@ -39,7 +39,7 @@ This uses OpenAI's sign-in for open-source apps, so it only fits while this repo
 | To do this | You need |
 |---|---|
 | Run the pretend glasses | A Mac with an Apple chip, macOS 14 or newer, and Xcode |
-| Build the real app | Everything for the phone you use, plus Node 24. For iPhone also CocoaPods. Run `sh scripts/get-speech.sh` once for the speech models and voices |
+| Build the real app | Everything for the phone you use, plus Node 24. For iPhone also CocoaPods. Run `sh scripts/get-speech.sh` once for the speech library and the voices inside the app. The app downloads the rest itself |
 | Build the small iPhone app | Xcode, an Apple ID (free is enough), and an iPhone with iOS 17 or newer |
 | Build the small Android app | Android Studio with Android SDK 37.1, Java 17, and a phone with Android 13 or newer |
 | Run the phone tests | The pretend glasses and a phone with the app. Python 3 comes with Xcode |
@@ -48,7 +48,7 @@ We built everything with Xcode 27.1 on macOS 26. Gradle, which builds the Androi
 
 ## Try it without a board
 
-1. Build the pretend glasses with `simulator/build.sh`, then open `simulator/build/Pretend glasses.app`. Allow Bluetooth when the Mac asks.
+1. Build the pretend glasses with `simulator/build.sh`, then open `simulator/build/Pretend glasses.app`. Allow Bluetooth when the Mac asks. Its other two modes, Speech to text and Text to speech, compare speech models at the speed of different phones. They need the models in `app/modules/graphite/vendor/lab`, which are not in the repo, and CMake.
 2. Install the app on a phone, as below, and open it.
 3. The real app finds the glasses by itself. In the small test apps, pick them from the list. They may show up under the Mac's name.
 4. On the Mac, hold the round button, ask a question into the Mac's microphone and let go. The answer should play from the Mac, and the window shows how long it took. The small test apps reply with the recording.
@@ -99,7 +99,7 @@ For an iPhone, use `manual speed locked` instead. Connect from the phone when it
 - Test lost connections on the iPhone. Speed and a locked phone are tested.
 - On iPhone, let iOS wake the app after closing it to free memory.
 - Verify the [A8 voice bench](firmware/README.md) on a matching board and measure locked-phone acoustic latency.
-- Test spoken answers on the iPhone and with the phone locked, then on a real board.
+- Test spoken answers with a real board.
 - Decide the app size and the voice licences before a release (see [Speaking with the glasses](docs/speech.md#things-to-decide-before-a-release)).
 - Real battery level and photos from the glasses.
 - Photo editing comes later. It needs a paid OpenAI key, which must never be inside the apps or this repo.

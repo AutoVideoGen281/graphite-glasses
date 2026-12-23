@@ -30,6 +30,8 @@ final class Glasses {
         #endif
         if connection == nil {
             connection = GlassesConnection(stream: { [voice] in voice.answer($0, reply: $1) }) { [weak self] in self?.heard($0) }
+            connection?.onTalking = { [voice] in voice.wake() }
+            connection?.onVoice = { [voice] in voice.listen($0) }
         }
         look()
     }

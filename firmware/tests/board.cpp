@@ -9,12 +9,12 @@ int main(int argc,char** argv){
  assert(clipFile.read((char*)reference,sizeof reference));
  assert(clipFile.peek()==EOF);
  setup();link4(185);turn=21;
- for(int i=0;i<128000;i++)voiceIn[i]=int16_t((i%100)*20-1000);
+ for(int i=0;i<4800000;i++)voiceIn[i]=int16_t((i%100)*20-1000);
  string cmd;
  while(cin>>cmd){
   if(cmd=="press"||cmd=="short"||cmd=="cap"){
    assert(stage==IDLE);reads=writes=peak=0;
-   sw=LOW;spin(cmd=="short"?252:cmd=="cap"?1060:290);
+   sw=LOW;spin(cmd=="short"?252:cmd=="cap"?ASK+260:290);
   }else if(cmd=="release"){sw=HIGH;spin(50);}
   else if(cmd=="cancel"){sw=LOW;spin(45);sw=HIGH;spin(50);}
   else if(cmd=="disconnect"){serv.cb->onDisconnect(&serv);loop();wipe();}

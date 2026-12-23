@@ -57,20 +57,35 @@ public final class GraphiteModule: Module {
         ["signedIn": a != nil, "planOn": a?.planOn == true, "email": a?.email]
     }
 
+    private static func speech() -> [String: Any] {
+        let v = Phone.voice
+        var all: [String: Any] = ["level": v.speaker.level]
+        for (id, pack) in v.models.packs {
+            var one: [String: Any] = ["state": v.models.state(id).rawValue, "done": Double(v.models.done(id)) / Double(pack.bytes), "mb": Int((Double(pack.bytes) / 1e6).rounded()), "slow": v.speaker.slow(id)]
+            one["problem"] = v.models.problem(id)
+            all[id] = one
+        }
+        return all
+    }
+
     private static var chatsFile: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("chats.json")
     }
 
     public func definition() -> ModuleDefinition {
         Name("Graphite")
-        Events("glasses", "answer", "telegram", "draft")
+        Events("glasses", "answer", "telegram", "draft", "voice", "speech")
 
         OnCreate { [weak self] in
             DispatchQueue.main.async {
                 Phone.glasses.onChange = { [weak self] in if let self { self.sendEvent("glasses", self.glasses()) } }
+                Phone.voice.onPreview = { [weak self] which, ms, levels in self?.sendEvent("voice", ["voice": which, "ms": ms, "levels": levels]) }
             }
+            Phone.voice.models.onChange = { [weak self] in if let self { self.sendEvent("speech", Self.speech()) } }
+            Phone.voice.models.begin()
             Phone.telegram.onChange = { [weak self] s in self?.sendEvent("telegram", s.dictionary as [String: Any]) }
         }
+        OnAppBecomesActive { Phone.voice.models.resume() }
         OnDestroy {
             self.lock.withLock { self.answers.values.forEach { $0.cancel() } }
             self.signingIn?.cancel()
@@ -89,7 +104,13 @@ public final class GraphiteModule: Module {
         // The glasses' voice: female or male.
         Function("voice") { Phone.voice.speaker.choice }
         Function("setVoice") { (which: String) in Phone.voice.speaker.choice = which }
-        Function("previewVoice") { (which: String) in Phone.voice.preview(which) }
+        Function("previewVoice") { (which: String, level: String) in Phone.voice.preview(which, level: level) }
+        // How good the voice is: low, medium or high. The last two, and what hears the wearer, are downloads.
+        Function("speech") { () -> [String: Any] in Self.speech() }
+        Function("setLevel") { (level: String) in Phone.voice.use(level) }
+        Function("getSpeech") { (id: String) in Phone.voice.models.get(id) }
+        Function("stopSpeech") { (id: String) in Phone.voice.models.stop(id) }
+        Function("stopPreview") { Phone.voice.stopPreview() }
         // Saved chats stay on this phone. They aren't put in iCloud backups.
         Function("chats") { () -> String in (try? String(contentsOf: Self.chatsFile, encoding: .utf8)) ?? "[]" }
         Function("saveChats") { (json: String) in

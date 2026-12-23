@@ -1,0 +1,152 @@
+{
+ "hearing": {
+  "from": "https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v2-coreml/resolve/ee09c569f73759e6d44c9bd16766f477b2b36d39/",
+  "files": [
+   {
+    "name": "Decoder.mlmodelc/coremldata.bin",
+    "bytes": 554,
+    "sha256": "d200ca07694a347f6d02a3886a062ae839831e094e443222f2e48a14945966a8"
+   },
+   {
+    "name": "Decoder.mlmodelc/model.mil",
+    "bytes": 13106,
+    "sha256": "7b95a5a6b672c652000348a67b6d4d92bb8e176b978c6666fe73c28a4d7ec579"
+   },
+   {
+    "name": "Decoder.mlmodelc/weights/weight.bin",
+    "bytes": 14429952,
+    "sha256": "27d26890221d82322c1092fd99d7b40578e435d5cf4b83c887c42603caf97aba"
+   },
+   {
+    "name": "Encoder.mlmodelc/coremldata.bin",
+    "bytes": 485,
+    "sha256": "4def7aa848599ad0e17a8b9a982edcdbf33cf92e1f4b798de32e2ca0bc74b030"
+   },
+   {
+    "name": "Encoder.mlmodelc/model.mil",
+    "bytes": 959769,
+    "sha256": "ed7b19156ca29fa7dfd6891deb9fda4b0e8893f68597c985d135736546a43808"
+   },
+   {
+    "name": "Encoder.mlmodelc/weights/weight.bin",
+    "bytes": 445187200,
+    "sha256": "4adc7ad44f9d05e1bffeb2b06d3bb02861a5c7602dff63a6b494aed3bf8a6c3e"
+   },
+   {
+    "name": "JointDecision.mlmodelc/coremldata.bin",
+    "bytes": 534,
+    "sha256": "e2c6752f1c8cf2d3f6f26ec93195c9bfa759ad59edf9f806696a138154f96f11"
+   },
+   {
+    "name": "JointDecision.mlmodelc/model.mil",
+    "bytes": 9722,
+    "sha256": "93bf82042235127cb81ab537dcae47a1c2e7e242ce4ffdaf772981b45eedc4f0"
+   },
+   {
+    "name": "JointDecision.mlmodelc/weights/weight.bin",
+    "bytes": 3453388,
+    "sha256": "ca22a65903a05e64137677da608077578a8606090a598abf4875fa6199aaa19d"
+   },
+   {
+    "name": "Preprocessor.mlmodelc/coremldata.bin",
+    "bytes": 494,
+    "sha256": "d88ea1fc349459c9e100d6a96688c5b29a1f0d865f544be103001724b986b6d6"
+   },
+   {
+    "name": "Preprocessor.mlmodelc/model.mil",
+    "bytes": 27166,
+    "sha256": "3e06d16fd061294c8a75be68c43a3b1ed1f593d4a9c35249e9cdbccadc59721e"
+   },
+   {
+    "name": "Preprocessor.mlmodelc/weights/weight.bin",
+    "bytes": 298880,
+    "sha256": "a5f7df6c7f47147ae9486fe18cc7792f9a44d093ec3c6a11e91ef2dc363c48dc"
+   },
+   {
+    "name": "parakeet_vocab.json",
+    "bytes": 18762,
+    "sha256": "57019fe3c745772ca83a1b048a4bb951cd51329504ea33d4d83316b96e279a97"
+   }
+  ]
+ },
+ "medium": {
+  "from": "https://huggingface.co/FluidInference/supertonic-3-coreml/resolve/2b5b939dfa1bca362c5212dcafeb8aadde90b1bc/",
+  "files": [
+   {
+    "name": "DurationPredictor_v2.mlmodelc/coremldata.bin",
+    "bytes": 426,
+    "sha256": "f4f1630670632dd149787fb6ea4f934ab915c390a88d87a4e825ca58f041b4b2"
+   },
+   {
+    "name": "DurationPredictor_v2.mlmodelc/model.mil",
+    "bytes": 105229,
+    "sha256": "0c9c67236d575b2b8f0077815e0b57a30cc7d770dead3ad068fc060c68e33920"
+   },
+   {
+    "name": "DurationPredictor_v2.mlmodelc/weights/weight.bin",
+    "bytes": 1797952,
+    "sha256": "7f709c544087966d6b2538ac50b7a4014d6e1049e21d713cf3bc71c4c5b9307c"
+   },
+   {
+    "name": "TextEncoder_v2.mlmodelc/coremldata.bin",
+    "bytes": 432,
+    "sha256": "c1177e3e03cc4130e5dca18eb007f20573bf95d3938abf62ab2d3470b04cbe7f"
+   },
+   {
+    "name": "TextEncoder_v2.mlmodelc/model.mil",
+    "bytes": 158547,
+    "sha256": "b0fd5d9a34a301221194a90aa2ba9133b34ed981209f5e6c7b89733c1491074b"
+   },
+   {
+    "name": "TextEncoder_v2.mlmodelc/weights/weight.bin",
+    "bytes": 18022016,
+    "sha256": "7c7afa5d02426a8a363c9cef0e27ce64a5c57a67d1a59f60aac0ac58ffb9877f"
+   },
+   {
+    "name": "VectorEstimatorVariants/VectorEstimator_v2_L128_int8.mlmodelc/coremldata.bin",
+    "bytes": 553,
+    "sha256": "feeaddf0c93ab0367414cc93c370e4918becfc3c016c671a72f16ea20fe88239"
+   },
+   {
+    "name": "VectorEstimatorVariants/VectorEstimator_v2_L128_int8.mlmodelc/model.mil",
+    "bytes": 373223,
+    "sha256": "0b130d7a16bdbfe8f1b4754119b68e4aa71ad436fde8c8b94dfef95c055ab029"
+   },
+   {
+    "name": "VectorEstimatorVariants/VectorEstimator_v2_L128_int8.mlmodelc/weights/weight.bin",
+    "bytes": 64214944,
+    "sha256": "fedb6be05958c6319d614d908ef5cb429444667a7158763c9944173c0966a943"
+   },
+   {
+    "name": "Vocoder.mlmodelc/coremldata.bin",
+    "bytes": 388,
+    "sha256": "dbf54fc98879ee1c9a213452e16d09367f3c34ad489b175bcae7ef5f74f8d121"
+   },
+   {
+    "name": "Vocoder.mlmodelc/model.mil",
+    "bytes": 75626,
+    "sha256": "5f57d6b16a4ee7237e046a423c265aa2c487857eb0003bba1c89fa66e577353f"
+   },
+   {
+    "name": "Vocoder.mlmodelc/weights/weight.bin",
+    "bytes": 50672512,
+    "sha256": "b45e4c17a45cc4de30dcedae9f662548aa35f8f9763632c342b8bbef3089fcee"
+   },
+   {
+    "name": "voice_styles/F1.json",
+    "bytes": 292046,
+    "sha256": "bbdec6ee00231c2c742ad05483df5334cab3b52fda3ba38e6a07059c4563dbc2"
+   },
+   {
+    "name": "voice_styles/M1.json",
+    "bytes": 291748,
+    "sha256": "e35604687f5d23694b8e91593a93eec0e4eca6c0b02bb8ed69139ab2ea6b0a5b"
+   },
+   {
+    "name": "unicode_indexer.json",
+    "bytes": 277676,
+    "sha256": "9bf7346e43883a81f8645c81224f786d43c5b57f3641f6e7671a7d6c493cb24f"
+   }
+  ]
+ }
+}

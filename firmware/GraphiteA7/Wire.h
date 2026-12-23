@@ -1,7 +1,15 @@
 #pragma once
 #include "Codec.h"
 namespace a4 {
-constexpr int ASK=800, SAY=1200, BODY=83, N=97;
+// The longest question and answer, in pieces of 10 ms: 5 minutes and 60 s.
+// One after the other they use the same 2.5 MB of PSRAM.
+// Without the open reply this is revision 1.2.1, with its 8 s and 12 s.
+#if defined(GRAPHITE_OPEN_REPLY) && !GRAPHITE_OPEN_REPLY
+constexpr int ASK=800, SAY=1200;
+#else
+constexpr int ASK=30000, SAY=6000;
+#endif
+constexpr int BODY=83, N=97;
 enum Kind {VOICE=1, IMAGE=2, ANSWER=3, ENDQ=10, FETCH=11, PHOTO=12, ACCEPT=13, READY=14, MISSING=15, TAP=16, DONE=17, ABORT4=18};
 struct Frame {
  uint8_t b[N]{};
@@ -14,5 +22,5 @@ struct Frame {
  }
  bool valid(uint32_t id)const{return b[0]==4&&get(2,4)==id&&get(93,4)==radio::checksum(b,93);}
 };
-struct Storage {uint8_t packets[SAY][BODY];uint8_t photo[8192];};
+struct Storage {uint8_t packets[ASK>SAY?ASK:SAY][BODY];uint8_t photo[8192];};
 }

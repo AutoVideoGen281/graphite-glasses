@@ -304,13 +304,45 @@ actor ChatGPT {
 
     // MARK: Asking
 
+    private var warming = false
+    private var warmed: Date?
+
+    /// Opens the connection while the person is still talking, so the question goes straight out. After a quiet while with the
+    /// phone locked, Wi-Fi can need several seconds to answer again. Asking for the models costs nothing and also renews the token
+    /// in time. Problems are left for `ask` to report.
+    func warm() async {
+        guard account?.planOn == true, !warming, warmed.map({ Date().timeIntervalSince($0) > Self.warmFor }) ?? true else { return }
+        warming = true
+        defer { warming = false }
+        do {
+            try await again {
+                let token = try await accessToken()
+                if model == nil { _ = try await chosenModel(token) } else { _ = try await models(token, wait: 10) }
+            }
+            warmed = Date()
+        } catch {}
+    }
+
+    /// Tries once more when the connection was lost before ChatGPT said anything. A long wait isn't repeated.
+    private func again<T>(unless spoke: () -> Bool = { false }, _ work: () async throws -> T) async throws -> T {
+        let start = Date()
+        do { return try await work() } catch let p as Problem where p.kind == .offline && !spoke() && Date().timeIntervalSince(start) < 25 {}
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        return try await work()
+    }
+
+    private final class Flag: @unchecked Sendable { var on = false }
+
     /// Sends the chat and reports the answer piece by piece. Returns when ChatGPT says it is complete.
     /// With tools, ChatGPT may ask the phone to run some first. Their results go back to it until it answers.
     /// `quick`: less thinking first, so a spoken answer starts sooner.
     func ask(_ chat: [Message], tools: Tools? = nil, quick: Bool = false, piece: @escaping @Sendable (String) -> Void) async throws {
         var input: [Any] = chat.map(\.item)
         for _ in 0..<Self.steps {
-            let (calls, items, spoke) = try await respond(input, tools, quick: quick, piece: piece)
+            let said = Flag()
+            let (calls, items, spoke) = try await again(unless: { said.on }) {
+                try await respond(input, tools, quick: quick) { said.on = true; piece($0) }
+            }
             guard let tools, !calls.isEmpty else { return }
             // Kept as they came, so ChatGPT can pick up where it stopped.
             input += items
@@ -326,6 +358,8 @@ actor ChatGPT {
 
     /// The most times one question may go back and forth with the tools.
     static let steps = 6
+    /// How long an opened connection is counted on, in seconds.
+    static let warmFor = 30.0
 
     struct Call { let id: String; let name: String; let arguments: String }
 
@@ -401,14 +435,17 @@ actor ChatGPT {
         return (bytes, (response as? HTTPURLResponse)?.statusCode ?? 0)
     }
 
+    private func models(_ token: String, wait: TimeInterval = 60) async throws -> (Int, [String: Any]) {
+        var r = URLRequest(url: URL(string: places.api + "/models")!, timeoutInterval: wait)
+        r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let (data, response) = try await online { try await self.session.data(for: r) }
+        return ((response as? HTTPURLResponse)?.statusCode ?? 0, Self.object(data))
+    }
+
     /// OpenAI lists the models this account can use, best choice first.
     private func chosenModel(_ token: String) async throws -> String {
         if let model { return model }
-        var r = URLRequest(url: URL(string: places.api + "/models")!)
-        r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        let (data, response) = try await online { try await self.session.data(for: r) }
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        let body = Self.object(data)
+        let (status, body) = try await models(token)
         guard status == 200 else {
             // ask() renews the token and tries again.
             if status == 401 { return "unknown" }

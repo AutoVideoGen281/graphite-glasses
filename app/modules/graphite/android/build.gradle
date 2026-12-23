@@ -14,15 +14,14 @@ android {
     versionCode 1
     versionName "0.1.0"
     ndk { abiFilters 'arm64-v8a' }
-    externalNativeBuild { cmake { arguments "-DCMAKE_BUILD_TYPE=Release" } }
   }
-  externalNativeBuild { cmake { path "src/main/cpp/CMakeLists.txt"; version "3.22.1" } }
   // src/main/link is shared with the small test app in /android.
-  // Speech comes from scripts/get-speech.sh, in a folder git ignores: models, sherpa-onnx's library and its Kotlin file.
+  // Speech comes from scripts/get-speech.sh, in a folder git ignores: the low voices, sherpa-onnx's library and its Kotlin files.
+  // ios/Assets is shared by both phones: the list of downloaded models, and the samples of every voice.
   sourceSets {
     main {
       java.srcDirs += ['src/main/link', 'src/main/kotlin', '../vendor/kotlin']
-      assets.srcDirs += ['../vendor/assets']
+      assets.srcDirs += ['../vendor/assets', '../ios/Assets']
       jniLibs.srcDirs += ['../vendor/jniLibs']
     }
   }

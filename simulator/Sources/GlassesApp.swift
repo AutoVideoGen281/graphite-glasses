@@ -6,6 +6,7 @@ enum Entry {
     static func main() {
         if CommandLine.arguments.contains("--stdio") { runStdio() }
         if CommandLine.arguments.contains("--bench") { runBench() }
+        if CommandLine.arguments.contains("--speech") { runSpeechCheck() }
         GlassesApp.main()
     }
 }
@@ -13,7 +14,7 @@ enum Entry {
 struct GlassesApp: App {
     @StateObject private var model = GlassesModel()
     var body: some Scene {
-        Window("Pretend glasses", id: "main") { GlassesView(model: model) }
+        Window("Pretend glasses", id: "main") { ModesView(model: model) }
             .windowResizability(.contentSize)
     }
 }
@@ -39,16 +40,19 @@ final class GlassesModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
         engine.report = { [weak self] in self?.last = $0 }
         engine.play = { [weak self] in self?.play($0) }
         engine.stopSound = { [weak self] in self?.player?.stop(); self?.player = nil; self?.node.stop() }
+        // Like the real glasses, the voice goes out while the button is held.
+        mic.onSound = { [engine] in engine.talk($0) }
         audio.attach(node)
         audio.connect(node, to: audio.mainMixerNode, format: format)
         engine.begin = { [weak self] in self?.beginStream() }
         engine.feed = { [weak self] in self?.feed($0) }
         // Ask for the microphone now, so the first press already records.
-        if useRadio, AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined { AVCaptureDevice.requestAccess(for: .audio) { _ in } }
         if useRadio {
+            Microphone.ask()
             radio = GlassesRadio(engine: engine) { [weak self] text, up in
                 self?.link = text
                 self?.connected = up
+                self?.listen()
             }
         }
     }
@@ -58,48 +62,20 @@ final class GlassesModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
         guard connected else { return }
         last = ""
         pressed = Date()
-        heard = []
-        listen()
         engine.press()
+        mic.press()
     }
 
     /// Sends what the Mac's microphone heard while the button was held, or silence without a microphone.
     func release() {
-        mic.inputNode.removeTap(onBus: 0)
-        mic.stop()
-        let seconds = min(8, max(0.2, Date().timeIntervalSince(pressed)))
-        engine.release(voice: heard.isEmpty ? [Int16](repeating: 0, count: Int(seconds * 16000)) : Array(heard.prefix(8 * 16000)))
+        let seconds = min(300, max(0.2, Date().timeIntervalSince(pressed)))
+        mic.release { [engine] in engine.release(voice: $0 != nil ? [] : [Int16](repeating: 0, count: Int(seconds * 16000))) }
     }
 
-    // The Mac's microphone, as 16 kHz mono like the glasses' microphone.
-    private let mic = AVAudioEngine()
-    private var heard: [Int16] = []
-
-    private func listen() {
-        guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
-            AVCaptureDevice.requestAccess(for: .audio) { _ in }
-            return
-        }
-        let input = mic.inputNode
-        let from = input.outputFormat(forBus: 0)
-        let to = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true)!
-        guard from.sampleRate > 0, let converter = AVAudioConverter(from: from, to: to) else { return }
-        input.installTap(onBus: 0, bufferSize: 4096, format: from) { [weak self] buffer, _ in
-            let room = AVAudioFrameCount(Double(buffer.frameLength) * 16000 / from.sampleRate) + 32
-            guard let out = AVAudioPCMBuffer(pcmFormat: to, frameCapacity: room) else { return }
-            var given = false
-            _ = converter.convert(to: out, error: nil) { _, status in
-                if given { status.pointee = .noDataNow; return nil }
-                given = true
-                status.pointee = .haveData
-                return buffer
-            }
-            guard let data = out.int16ChannelData else { return }
-            let samples = Array(UnsafeBufferPointer(start: data[0], count: Int(out.frameLength)))
-            DispatchQueue.main.async { self?.heard += samples }
-        }
-        do { try mic.start() } catch { input.removeTap(onBus: 0) }
-    }
+    /// The microphone is on while the glasses are connected and on screen.
+    private let mic = Microphone()
+    var watching = true { didSet { listen() } }
+    private func listen() { if connected, watching { mic.open() } else { mic.close() } }
 
     private func play(_ pcm: [Int16]) {
         player = try? AVAudioPlayer(data: wav(pcm))
@@ -128,9 +104,9 @@ final class GlassesModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
 }
 
 /// The test clip is recorded very quietly for the glasses' amplifier, so the Mac makes it louder.
-func wav(_ pcm: [Int16]) -> Data {
+func wav(_ pcm: [Int16], louder: Bool = true) -> Data {
     let peak = pcm.map { abs(Int($0)) }.max() ?? 0
-    let gain = peak == 0 ? 1 : min(12, 20000 / Double(peak))
+    let gain = peak == 0 || !louder ? 1 : min(12, 20000 / Double(peak))
     var d = Data()
     func put<T: FixedWidthInteger>(_ v: T) { withUnsafeBytes(of: v.littleEndian) { d.append(contentsOf: $0) } }
     let bytes = UInt32(pcm.count * 2)

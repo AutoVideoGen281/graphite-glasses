@@ -66,8 +66,11 @@ func wait(_ what: String, _ ok: () -> Bool) {
 }
 
 let a = Phone()
+var talking = 0
+a.link.onTalking = { precondition(a.asked == 0); talking += 1 }
 a.turn()
 wait("one press plays the clip once") { a.done == 1 && a.plays.count == 1 }
+precondition(talking == 1, "FAILED: the phone must hear once that the wearer started talking")
 let signal = clip.reduce(0.0) { $0 + Double($1) * Double($1) }
 let noise = zip(a.plays[0], clip).reduce(0.0) { $0 + pow(Double($1.0) - Double($1.1), 2) }
 // The compression always loses a little. About 24 dB is normal for this clip.
@@ -104,7 +107,7 @@ let d = Phone()
 d.turn()
 wait("the second phone test plays too") { d.done == 1 }
 precondition(d.heardSamples == 8000, "FAILED: the voice arrived with \(d.heardSamples) samples")
-precondition(d.confirms.indices.filter { d.confirms[$0] } == [0, 20, 40, 60, 80, 100, 120, 140, 160, 166], "FAILED: wrong pieces confirmed")
+precondition(d.confirms.indices.filter { d.confirms[$0] } == [0, 166], "FAILED: wrong pieces confirmed")
 print("PASS the first message, every 20th piece and the last one are confirmed")
 for _ in 0..<4 { d.turn() }
 d.turn()
@@ -144,7 +147,7 @@ precondition(o.plays[0].count == clip.count && 10 * log10(signal / openNoise) > 
 let total = o.sent.compactMap(G4.Frame.init).filter { $0.kind == 20 }
 precondition(total.count == 1 && total[0].n == 166, "FAILED: the total was \(total.map(\.n))")
 precondition(o.sent.compactMap(G4.Frame.init).filter { $0.kind == 3 }.allSatisfy { $0.n == 0 }, "FAILED: open pieces must have n = 0")
-precondition(o.confirms.indices.filter { o.confirms[$0] } == [0, 20, 40, 60, 80, 100, 120, 140, 160, 167], "FAILED: wrong pieces confirmed")
+precondition(o.confirms.indices.filter { o.confirms[$0] } == [0, 167], "FAILED: wrong pieces confirmed")
 print("PASS an open reply sends pieces with n = 0, then the total, confirmed")
 
 let ol = Phone(open: true)
@@ -181,3 +184,48 @@ old121.turn()
 wait("glasses without open replies still get the whole reply, made in chunks") { old121.done == 1 && old121.plays.first?.count == clip.count }
 precondition(old121.sent.compactMap(G4.Frame.init).filter { $0.kind == 3 }.allSatisfy { $0.n == 166 } && !old121.sent.contains { G4.Frame($0)?.kind == 20 }, "FAILED: old glasses got an open reply")
 print("PASS old glasses get exactly the old messages")
+
+// Long turns: 5 minutes of voice and a minute of reply. Older glasses get 12 seconds, whatever the answer is.
+func long(_ bits: UInt8, voice: Int) -> (heard: Int, longest: Int, sent: [G4.Frame]) {
+    var heard = 0, longest = 0, sent: [G4.Frame] = []
+    var link: PhoneLink!
+    link = PhoneLink(stream: { v, r in
+        (heard, longest) = (v.count, r.longest)
+        for _ in 0..<65 { r.add([Int16](repeating: 0, count: 16000)) }
+        r.end()
+    }, write: { d, _ in sent.append(G4.Frame(d)!) }, report: { _ in })
+    link.connected()
+    let piece = Array(G4.encode([Int16](repeating: 0, count: 160), id: 1)[0][10..<93])
+    for k in 0..<voice { link.receive(G4.packet(1, 1, k, 0, piece)) }
+    link.receive(G4.packet(10, 1, voice))
+    link.confirmed()
+    link.receive(G4.packet(14, 1, 0, 0, [bits]))
+    for _ in 0..<6100 { link.confirmed() }
+    if let total = sent.last, total.kind == 20 { link.receive(G4.packet(15, 1, total.n - 1, total.n)) }
+    return (heard, longest, sent)
+}
+let most = long(3, voice: 30_000)
+precondition(most.heard == 4_800_000 && most.longest == 960_000, "FAILED: heard \(most.heard), longest \(most.longest)")
+precondition(most.sent.filter { $0.kind == 3 }.map(\.k) == Array(0..<6000) + [5999], "FAILED: a minute of reply didn't fit")
+print("PASS a question of 5 minutes and an answer of 60 seconds fit, and the last piece can be asked for again")
+for bits: UInt8 in [0, 1, 2] {
+    precondition(long(bits, voice: 800).sent.filter { $0.kind == 3 }.map(\.k).max() == 1199, "FAILED: older glasses got more than 12 seconds")
+}
+precondition(long(3, voice: 30_001).sent.isEmpty, "FAILED: more than 5 minutes of voice was taken")
+print("PASS older glasses never get more than 12 seconds")
+
+let talk = Phone(open: true)
+var live: [Int16] = []
+talk.link.onVoice = { live += $0 }
+talk.loseVoice = [5, 6, 700, 1500]
+talk.glasses.press()
+for _ in 0..<200 {
+    talk.glasses.talk((0..<1600).map { Int16($0 * 5) })
+    RunLoop.main.run(until: Date().addingTimeInterval(0.001))
+}
+wait("lost voice is repaired while the wearer is still talking") { live.count == 320_000 }
+precondition(talk.glasses.stage == .recording && talk.asked == 0, "FAILED: the phone answered before the button was released")
+for _ in 0..<2900 { talk.glasses.talk([Int16](repeating: 0, count: 1600)) }
+talk.glasses.release()
+wait("the voice goes out while the wearer talks, and stops at 5 minutes") { talk.done == 1 }
+precondition(talk.heardSamples == 4_800_000 && live.count == 4_800_000, "FAILED: the phone heard \(talk.heardSamples) samples, \(live.count) while talking")

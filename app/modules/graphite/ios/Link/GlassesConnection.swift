@@ -18,6 +18,10 @@ final class GlassesConnection: NSObject, CBCentralManagerDelegate, CBPeripheralD
         case turn(PhoneLink.Event)
     }
 
+    /// The wearer started talking.
+    var onTalking: () -> Void { get { link.onTalking } set { link.onTalking = newValue } }
+    var onVoice: ([Int16]) -> Void { get { link.onVoice } set { link.onVoice = newValue } }
+
     private let update: (Update) -> Void
     private var link: PhoneLink!
     private var central: CBCentralManager!
@@ -141,7 +145,8 @@ final class GlassesConnection: NSObject, CBCentralManagerDelegate, CBPeripheralD
 
     private func onTurn(_ event: PhoneLink.Event) {
         stopTimer("turn")
-        if event == .replying { after("turn", 25) { $0.end("That took too long") } }
+        // A minute of sound, on a phone that makes it slowly.
+        if event == .replying { after("turn", 180) { $0.end("That took too long") } }
         update(.turn(event))
     }
 

@@ -79,6 +79,25 @@ for (m, k) in [("status=429&code=subscription_sharing_usage_limit_exceeded", Cha
                ("failed=subscription_sharing_usage_limit_exceeded", .limit), ("cut=1", .offline)] {
     try await mode(m); await fails(k, m) { _ = try await ask(gpt) }
 }
+func asked(_ path: String = "/v1/responses") async throws -> Int { try JSONDecoder().decode([String].self, from: try await get("/log")).filter { $0 == path }.count }
+try await mode("cut=1"); _ = try? await ask(gpt)
+var times = try await asked(); check(times == 1, "an answer that broke off is not asked for twice")
+try await mode("mute=1"); check(try await ask(gpt).hasPrefix("You said"), "a connection lost before the answer is tried again")
+try await mode("mute=9"); await fails(.offline, "no connection twice") { _ = try await ask(gpt) }
+times = try await asked(); check(times == 2, "it is tried again only once")
+try await mode("mute=9")
+let waiting = Task { try await ask(gpt) }
+try await Task.sleep(nanoseconds: 500_000_000); waiting.cancel()
+do { _ = try await waiting.value; check(false, "stopping before the second try") } catch { check(!(error is ChatGPT.Problem), "stopping before the second try") }
+times = try await asked(); check(times == 1, "a stopped question is not tried again")
+try await mode()
+let early = ChatGPT(store: store, places: places)
+await early.warm(); await early.warm()
+times = try await asked("/v1/models"); check(times == 1, "the connection is opened once while the wearer talks")
+_ = try await ask(early); times = try await asked("/v1/models"); check(times == 1, "the question then goes straight out")
+try await mode(); await ChatGPT(store: MemoryStore(), places: places).warm()
+times = try await asked("/v1/models"); check(times == 0, "nothing is opened when signed out")
+
 try await mode("slow=0.3")
 let slow = Task { try await ask(gpt, "one two three four five six") }
 try await Task.sleep(nanoseconds: 500_000_000); slow.cancel()
@@ -175,6 +194,77 @@ check(keptMovie != nil, "is kept")
 if let keptMovie {
     check(!(await placed(keptMovie)), "without the place")
     check(((try? await AVURLAsset(url: keptMovie).load(.duration).seconds) ?? 0) > 0.8, "and with all of the video")
+}
+
+// The speech models are downloaded, checked, and only then ready.
+try await mode()
+for k in ["get.hearing", "get.high"] { UserDefaults.standard.removeObject(forKey: k) }
+let shelf = scratch.appendingPathComponent("speech")
+func sum(_ name: String) throws -> String {
+    let f = scratch.appendingPathComponent("sum")
+    try Data(String(repeating: "/speech/" + name, count: 5000).utf8).write(to: f)
+    return Models.sha256(f)!
+}
+let parts = try ["model.onnx", "tokens.txt", "Part.mlmodelc/weights/weight.bin"].map { ["name": $0, "bytes": 5000 * ("/speech/" + $0).utf8.count, "sha256": try sum($0)] as [String: Any] }
+let list = scratch.appendingPathComponent("models.json")
+try JSONSerialization.data(withJSONObject: ["high": ["from": base + "/speech/", "files": parts]]).write(to: list)
+func until(_ ok: () -> Bool) async throws -> Bool { for _ in 0..<400 { if ok() { return true }; try await Task.sleep(nanoseconds: 10_000_000) }; return false }
+let models = Models(list: list, root: shelf, configuration: .ephemeral)
+let ready = Text()
+models.onReady = { ready.add($0) }
+check(models.state("high") == .none && models.folder("high") == nil, "a speech model isn't there at first")
+// Only one file, so the other can still be on its way when the person asks again.
+try await mode("damage=model.onnx")
+models.get("high")
+check(try await until { models.state("high") == .failed } && models.folder("high") == nil && models.problem("high")?.contains("damaged") == true, "a damaged download is refused")
+try await mode()
+models.get("high")
+check(try await until { models.state("high") == .ready } && ready.all == "high" && models.done("high") == models.packs["high"]!.bytes, "asking again gets it")
+check(try Data(contentsOf: models.folder("high")!.appendingPathComponent("tokens.txt")).starts(with: Data("/speech/tokens".utf8)), "with its files")
+check(Models(list: list, root: shelf, configuration: .ephemeral).state("high") == .ready, "and it's still there after the app was closed")
+// The iPhone's own list replaces a model in the shared one. The new files come, and the old ones go.
+let own = scratch.appendingPathComponent("iphone.json")
+try JSONSerialization.data(withJSONObject: ["high": ["from": base + "/speech/", "files": Array(parts.suffix(2))]]).write(to: own)
+let newer = Models(list: list, own: own, root: shelf, configuration: .ephemeral)
+check(newer.packs["high"]!.files.count == 2 && newer.state("high") == .none, "the iPhone's own list comes first")
+newer.get("high")
+check(try await until { newer.state("high") == .ready } && !FileManager.default.fileExists(atPath: shelf.appendingPathComponent("high/model.onnx").path)
+    && FileManager.default.fileExists(atPath: shelf.appendingPathComponent("high/Part.mlmodelc/weights/weight.bin").path), "an older version's files are removed")
+UserDefaults.standard.removeObject(forKey: "get.high")
+
+// The medium voice gets text in pieces it has room for.
+let story = "Mountains like the Alps form when two pieces of the Earth’s crust push into each other, and the rock between them has nowhere to go but up. It folds — and breaks 😀. " + String(repeating: "word ", count: 60)
+let spokenParts = Smooth.pieces(Smooth.clean(story))
+check(spokenParts.allSatisfy { $0.unicodeScalars.count <= 119 } && spokenParts[0].hasSuffix("each other,") && spokenParts.last!.hasSuffix("word."), "long text is cut at commas, sentences and words")
+check(spokenParts.joined(separator: " ").filter { $0.isLetter } == Smooth.clean(story).filter { $0.isLetter }, "and no word is lost")
+check(Smooth.clean("“Hi” – it’s 5…") == "\"Hi\" - it's 5..." && Smooth.pieces("😀 ... ").isEmpty && Smooth.pieces("OK") == ["OK."], "only what can be said is left")
+check(Smooth.trim([Float](repeating: 0, count: 44100) + [0.5] + [Float](repeating: 0, count: 44100), pause: 0.1).count == 1764 + 4410, "and the silence around it is short")
+
+/// A steady tone with silence at these seconds.
+func tone(_ seconds: Int, quiet: [ClosedRange<Double>]) -> [Int16] {
+    (0..<seconds * 16000).map { i in quiet.contains { $0.contains(Double(i) / 16000) } ? 0 : Int16(8000 * sin(Double(i) * 0.2)) }
+}
+// What hears the wearer has room for 15 seconds. Longer sound is cut where it is quiet, and nothing is lost.
+let longTone = tone(40, quiet: [11...11.5, 23...23.5])
+let heardParts = Parakeet.parts(longTone)
+check(heardParts.allSatisfy { $0.count <= Parakeet.most } && heardParts.flatMap { $0 } == longTone, "sound for the listening model is cut to fit")
+check(heardParts.count == 4 && (11.0...11.5).contains(Double(heardParts[0].count) / 16000) && Parakeet.parts(tone(15, quiet: [])).count == 1, "where it is quiet")
+
+// A long question is cut at the pauses, while it is still being said.
+func cut(_ sound: [Int16], by step: Int) -> (parts: [[Int16]], rest: [Int16]) {
+    var p = Parts(), out: [[Int16]] = []
+    for i in stride(from: 0, to: sound.count, by: step) { out += p.add(Array(sound[i..<min(i + step, sound.count)])) }
+    return (out, Array(sound[p.used...]))
+}
+let pauses = tone(40, quiet: [10...10.5, 30...30.5])
+let twoPauses = cut(pauses, by: 160)
+check(twoPauses.parts.map { $0.count / 160 } == [1015, 2000], "a long question is cut in the middle of its pauses")
+check(twoPauses.parts.flatMap { $0 } + twoPauses.rest == pauses, "and nothing is lost or said twice")
+check(cut(tone(11, quiet: [5...6]), by: 160).parts.isEmpty, "a short question stays whole")
+let breathless = tone(100, quiet: [])
+for step in [160, breathless.count] {
+    let c = cut(breathless, by: step)
+    check(c.parts.count >= 3 && c.parts.allSatisfy { (800...2500).contains($0.count / 160) } && c.rest.count <= 2500 * 160 && c.parts.flatMap { $0 } + c.rest == breathless, "without a pause no part is longer than 25 seconds, \(step == 160 ? "piece by piece" : "all at once")")
 }
 
 print("All \(passed) checks passed")

@@ -69,7 +69,7 @@ struct BLEDevice{
  static Advertising* getAdvertising(){return &adv;}
  static void startAdvertising(){adv.start();}
 };
-int16_t voiceIn[128000],voiceOut[192000];
+int16_t voiceIn[4800000],voiceOut[960000];
 int fault=0,reads=0,writes=0,peak=0;
 struct I2SClass {
  bool rx=false,pdm=false;
@@ -90,7 +90,7 @@ struct I2SClass {
  }
  size_t write(const uint8_t* b,size_t n){
   writes++;assert(!rx&&n==1280);const int32_t* p=(const int32_t*)b;
-  for(int i=0;i<320;i+=2){int k=(writes-1)*160+i/2;if(k<192000)voiceOut[k]=p[i]/65536;assert(p[i]==p[i+1]);peak=std::max(peak,abs(p[i]/65536));}
+  for(int i=0;i<320;i+=2){int k=(writes-1)*160+i/2;if(k<960000)voiceOut[k]=p[i]/65536;assert(p[i]==p[i+1]);peak=std::max(peak,abs(p[i]/65536));}
   delay(10);return fault==3?0:n;
  }
 };

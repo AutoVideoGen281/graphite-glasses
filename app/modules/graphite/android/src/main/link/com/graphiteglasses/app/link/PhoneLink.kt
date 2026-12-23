@@ -23,13 +23,19 @@ class PhoneLink(
         this(stream = { voice: ShortArray, reply: Reply -> reply.add(answer(voice)); reply.end() }, write = write, report = report)
 
     /** Where the answer's sound goes. Call it on the link's thread: [add] as sound is made, then [end] once. Ending with no sound at all cancels the turn. */
-    inner class Reply internal constructor(private val id: Int) {
+    inner class Reply internal constructor(private val id: Int, pieces: Int) {
+        /** The most sound these glasses can take, in samples. Anything after it is dropped. */
+        val longest = pieces * Adpcm.SAMPLES
         fun add(samples: ShortArray) = add(samples, id)
         fun end() = end(id)
     }
 
     enum class Event { REPLYING, PLAYED, CANCELED }
 
+    /** The wearer started talking. The rest of the voice, and the wish for an answer, come later. */
+    var onTalking: () -> Unit = {}
+    /** More of the voice, in order and without gaps, while the wearer is still talking. All of it comes again at the end. */
+    var onVoice: (ShortArray) -> Unit = {}
     var online = false
         private set
     /** A message is on its way and Bluetooth isn't ready for the next one yet. */
@@ -40,8 +46,19 @@ class PhoneLink(
         private set
 
     private var recent = 0
-    private val voice = HashMap<Int, ByteArray>()
-    private var heard: ShortArray? = null
+    /** The voice so far, up to the first piece that is missing: [got] pieces. */
+    private var voice = ShortArray(0)
+    private var got = 0
+    /** Pieces that came after a missing one. */
+    private val later = HashMap<Int, ShortArray>()
+    /** The highest piece so far, and the last one asked for again, when the highest was [askedAt]. */
+    private var top = -1
+    private var asked = -1
+    private var askedAt = 0
+    /** How many pieces there are, once the wearer let go. */
+    private var pieces = 0
+    /** All of the voice is here. */
+    private var heard = false
     private var control: ByteArray? = null
     private var reply = emptyList<ByteArray>()
     private var next = 0
@@ -52,6 +69,8 @@ class PhoneLink(
     private var farewell: ByteArray? = null
     /** The glasses take an open reply: pieces go out as the sound is made. */
     private var open = false
+    /** The most pieces these glasses take. */
+    private var most = Message.SHORT_REPLY
     /** Sound not yet in a piece: less than one piece in an open reply, all of it otherwise. */
     private var sound = ShortArray(0)
     private var samples = 0
@@ -61,7 +80,8 @@ class PhoneLink(
 
     companion object {
         private const val CONFIRM_EVERY = 20
-        private const val MOST = 1200
+        /** A piece that was asked for is asked for again when this many newer ones came and it didn't. */
+        private const val ASK_AGAIN = 25
 
         /** [answer] gives the whole sound at once, later, on the link's thread. No sound cancels the turn. */
         operator fun invoke(answer: (ShortArray, (ShortArray) -> Unit) -> Unit, write: (ByteArray, Boolean) -> Unit, report: (Event) -> Unit) =
@@ -78,8 +98,14 @@ class PhoneLink(
 
     fun endTurn() {
         turn = 0
-        voice.clear()
-        heard = null
+        voice = ShortArray(0)
+        got = 0
+        later.clear()
+        top = -1
+        asked = -1
+        askedAt = 0
+        pieces = 0
+        heard = false
         control = null
         reply = emptyList()
         next = 0
@@ -112,9 +138,9 @@ class PhoneLink(
         // Recover from lost PLAYED or CANCEL. Keep the pending write slot
         // occupied until its callback drains, just like the iPhone link.
         val startsTurn = m.n == 0 && when (m.type) {
-            Message.VOICE -> m.k < 800 && (m.body[2].toInt() and 255) < 89 &&
+            Message.VOICE -> m.k < Message.LONGEST_VOICE && (m.body[2].toInt() and 255) < 89 &&
                 (m.body[82].toInt() and 255) < 16
-            Message.END -> m.k in 1..800
+            Message.END -> m.k in 1..Message.LONGEST_VOICE
             else -> false
         }
         if (startsTurn && isNewer(m.turn)) {
@@ -124,18 +150,22 @@ class PhoneLink(
             }
             turn = m.turn
             recent = m.turn
+            onTalking()
         }
         if (turn == 0 || m.turn != turn) return
         when (m.type) {
-            Message.VOICE -> if (heard == null && m.k < 800 && m.n == 0) voice[m.k] = m.body
-            Message.END -> if (m.n == 0) control = check(m)
+            Message.VOICE -> if (!heard && m.n == 0 && m.k < Message.LONGEST_VOICE) take(m)
+            Message.END -> if (m.n == 0 && m.k in 1..Message.LONGEST_VOICE) {
+                if (!heard) pieces = m.k
+                control = check()
+            }
             Message.READY -> when {
                 reply.isEmpty() -> {
-                    val voice = heard ?: return
-                    if (thinking || ended) return
+                    if (!heard || thinking || ended) return
                     thinking = true
                     open = m.body[0].toInt() and 1 == 1
-                    stream(voice, Reply(turn))
+                    most = if (m.body[0].toInt() and 3 == 3) Message.LONGEST_REPLY else Message.SHORT_REPLY
+                    stream(voice.copyOf(pieces * Adpcm.SAMPLES), Reply(turn, most))
                     return
                 }
                 // The glasses ask again when no piece has reached them.
@@ -157,30 +187,43 @@ class PhoneLink(
         pump()
     }
 
-    private fun check(m: Message): ByteArray? {
-        if (m.k !in 1..800) return null
-        if (heard == null) {
-            val lost = (0 until m.k).firstOrNull { it !in voice }
-            if (lost != null) return Message.pack(Message.VOICE_MISSING, turn, lost)
-            val pcm = ShortArray(m.k * Adpcm.SAMPLES)
-            for (k in 0 until m.k) {
-                val piece = Adpcm.decode(voice.getValue(k))
-                if (piece == null) {
-                    voice.remove(k)
-                    return Message.pack(Message.VOICE_MISSING, turn, k)
-                }
-                piece.copyInto(pcm, k * Adpcm.SAMPLES)
-            }
-            heard = pcm
-            voice.clear()
+    private fun take(m: Message) {
+        if (m.k < got || m.k in later) return
+        // A damaged piece counts as missing.
+        later[m.k] = Adpcm.decode(m.body) ?: return
+        top = maxOf(top, m.k)
+        val from = got
+        while (true) {
+            val piece = later.remove(got) ?: break
+            val at = got * Adpcm.SAMPLES
+            if (voice.size < at + piece.size) voice = voice.copyOf(maxOf(at + piece.size, voice.size * 2))
+            piece.copyInto(voice, at)
+            got++
         }
-        return Message.pack(Message.ACCEPTED, turn, m.k)
+        if (got > from) onVoice(voice.copyOfRange(from * Adpcm.SAMPLES, got * Adpcm.SAMPLES))
+        when {
+            pieces > 0 -> if (got > from) control = check()
+            // Pieces arrive in order, so a gap is a lost piece. Asking now leaves less to repair at the end.
+            got < top && (got != asked || top >= askedAt + ASK_AGAIN) -> {
+                asked = got
+                askedAt = top
+                control = Message.pack(Message.VOICE_MISSING, turn, got)
+            }
+        }
+    }
+
+    /** The wearer let go: asks for the first piece that is missing, or says all of it is here. */
+    private fun check(): ByteArray {
+        if (!heard && got < pieces) return Message.pack(Message.VOICE_MISSING, turn, got)
+        heard = true
+        later.clear()
+        return Message.pack(Message.ACCEPTED, turn, pieces)
     }
 
     // A canceled or newer turn never gets an old answer.
     private fun add(more: ShortArray, id: Int) {
         if (!thinking || id != turn || more.isEmpty()) return
-        val room = MOST * Adpcm.SAMPLES - samples
+        val room = most * Adpcm.SAMPLES - samples
         if (room <= 0) return
         val kept = if (more.size > room) more.copyOf(room) else more
         samples += kept.size

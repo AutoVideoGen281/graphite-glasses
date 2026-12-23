@@ -5,18 +5,18 @@ Pod::Spec.new do |s|
   s.license        = 'MIT'
   s.author         = 'Graphite'
   s.homepage       = 'https://github.com/AutoVideoGen281/graphite-glasses'
-  s.platforms      = { :ios => '17.0' }
+  s.platforms      = { :ios => '18.0' }
   s.swift_version  = '5.9'
   s.source         = { git: '' }
   s.static_framework = true
   s.dependency 'ExpoModulesCore'
   s.source_files   = '**/*.swift'
-  # Speech comes from scripts/get-speech.sh, in a folder git ignores: the models, the voices, sherpa-onnx's frameworks
+  # Speech comes from scripts/get-speech.sh, in a folder git ignores: the low voices, sherpa-onnx's frameworks
   # and its Swift file (Vendor/sherpa/SherpaOnnx.swift, picked up by source_files).
-  s.resources      = ['LukasKit/*.pcm', 'Vendor/models/*.bin', 'Vendor/piper']
-  s.frameworks     = 'CoreBluetooth', 'AuthenticationServices', 'Network', 'Security', 'ImageIO', 'UniformTypeIdentifiers', 'AVFoundation', 'Accelerate'
+  s.resources      = ['LukasKit/*.pcm', 'Assets/speech', 'Vendor/piper']
+  s.frameworks     = 'CoreBluetooth', 'AuthenticationServices', 'Network', 'Security', 'ImageIO', 'UniformTypeIdentifiers', 'AVFoundation', 'Accelerate', 'CoreML'
   # Telegram's library. scripts/get-tdlib.sh puts it here; it isn't in git.
-  s.vendored_frameworks = ['Vendor/TDLibFramework.xcframework', 'Vendor/whisper.xcframework', 'Vendor/SherpaOnnxC.xcframework', 'Vendor/onnxruntime.xcframework']
+  s.vendored_frameworks = ['Vendor/TDLibFramework.xcframework', 'Vendor/SherpaOnnxC.xcframework', 'Vendor/onnxruntime.xcframework']
   s.libraries      = 'c++', 'z'
   s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES' }
 end

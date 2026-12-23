@@ -2,7 +2,23 @@
 
 21 December 2026. Branch `speech-check`.
 
-**Testing status: the S25 Ultra parts were tested today. The iPhone, the "yes, send it" step with a real Telegram message, and a test by voice will happen tomorrow, 22 December.** No real board has been tested yet.
+## Update, 23 December 2026
+
+The rest of this report describes the version of 21 December. [Speaking with the glasses](speech.md) is up to date. Since then:
+
+- **Hearing:** Parakeet v2 replaced Whisper on both phones. It makes far fewer mistakes, also in noise.
+- **Voices:** three levels in Settings (Quick, Smooth, Lifelike), each female or male, with a preview.
+- **Longer turns:** 5 minutes for a question and 60 seconds for an answer. This changed `Wire.h` and the sketch, see [the firmware notes](../firmware/README.md#longer-turns--23-december-2026).
+- **iPhone:** hearing and Smooth run on the Neural Engine, because iOS ends an app that uses the processor too much in the background.
+- **Telegram:** a real message was sent by voice from a locked S25. On the iPhone, a message and its "yes" were heard with the app in the background.
+
+| Tested with | S25 Ultra | iPhone 15 Pro Max |
+|---|---|---|
+| Locked, questions from 2 s to almost 5 minutes | Yes, with Smooth: 6 to 10 s, one pause in four answers | Yes, with Smooth: 4 to 5 s until the first words, no pauses |
+| Lifelike, locked | Pauses | Not tested |
+| Quick, locked | Not since longer turns | Not tested |
+
+**No real board has been tested yet, and the firmware for longer turns hasn't been compiled for the ESP32.**
 
 ## What changed
 
@@ -16,11 +32,11 @@
 
 ## For Lukas: the firmware change
 
-All in `firmware/GraphiteA7/GraphiteA7.ino`. `Wire.h` and `lukas-kit` are unchanged.
+All in `firmware/GraphiteA7/GraphiteA7.ino`. `lukas-kit` is unchanged. `Wire.h` was unchanged on 21 December; the longer turns changed it on the 23rd.
 
 - READY (14) sets content bit 0: "I can take an open reply".
 - Reply pieces (3) may come with `n` = 0. The new type 20 gives the total once the phone has it.
-- **Start:** playback starts once 65 pieces are in hand in a row, and they arrived at least as fast as they play (at most 9 ms each). Otherwise the board waits for type 20 and uses your existing rule.
+- **Start:** playback starts once 65 pieces are in hand in a row, and they arrived at least as fast as they play (at most 9 ms each). Otherwise the board waits for type 20 and uses your existing rule. *Changed on 23 December: when pieces come slower, it now starts with a few more seconds in hand instead of waiting for everything (see [the firmware notes](../firmware/README.md)).*
 - **Running dry:** if playback reaches a piece that isn't there, it pauses until 40 pieces (0.4 s) are in hand, instead of stuttering 10 ms at a time.
 - **Repairs:** types 15 and 19 work with `n` = 0. After a lull, type 15 also brings back a lost type 20.
 - **Switch:** `GRAPHITE_OPEN_REPLY 0` builds a board that behaves exactly like revision 1.2.1. The tests build both.
@@ -77,8 +93,9 @@ What the numbers say:
 
 ## Still open
 
-- **Tomorrow:** the iPhone, locked and unlocked; the "yes" step with a real Telegram message; Michel's own voice through the Mac microphone; streaming with the S25 locked.
+- Lifelike and Quick on a locked iPhone.
+- Apple's permission for the Neural Engine in the background, before a release. It needs a paid developer account (see [the iPhone section](speech.md#iphone-the-neural-engine)).
 - A real board: the open reply's start and pause rules, and the full voice turn through the amplifier.
 - App size, and the espeak-ng and Ryan licences, before anything is sold. See [Speaking with the glasses](speech.md#things-to-decide-before-a-release).
-- Short names in noise (a three-letter contact name was once heard wrong). Next idea: give Whisper the Telegram contact names as a hint.
+- Short names in noise (a three-letter contact name was once heard wrong). Next idea: compare what was heard with the Telegram contact names.
 - The wake word, and showing voice turns in the app's chat history.

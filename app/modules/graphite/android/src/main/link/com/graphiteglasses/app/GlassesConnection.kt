@@ -59,6 +59,10 @@ class GlassesConnection(
 
     private val link = PhoneLink(stream = stream, write = ::write, report = ::onTurn)
 
+    /** The wearer started talking, on the main thread. */
+    var onTalking by link::onTalking
+    var onVoice by link::onVoice
+
     private val setupTimeout = Runnable { end("Couldn't connect. Are the glasses on and nearby?") }
     private val writeTimeout = Runnable { end("The glasses stopped answering") }
     private val turnTimeout = Runnable { end("That took too long") }
@@ -147,7 +151,8 @@ class GlassesConnection(
 
     private fun onTurn(event: PhoneLink.Event) {
         main.removeCallbacks(turnTimeout)
-        if (event == PhoneLink.Event.REPLYING) main.postDelayed(turnTimeout, 25_000)
+        // A minute of sound, on a phone that makes it slowly.
+        if (event == PhoneLink.Event.REPLYING) main.postDelayed(turnTimeout, 180_000)
         listener.onTurn(event)
     }
 

@@ -9,6 +9,14 @@ export type Problem = 'canceled' | 'declined' | 'signIn' | 'planOff' | 'notAllow
 export type Choice = 'light' | 'dark' | 'system';
 /** The voice the glasses answer with. */
 export type VoiceChoice = 'female' | 'male';
+/** A voice sample started: how long it is, and how loud 25 times a second, from 0 to 1. No levels: it ended. */
+export type Preview = { voice: VoiceChoice; ms: number; levels: number[] };
+/** How good the voice is. Low is inside the app, the others are downloaded. */
+export type Level = 'low' | 'medium' | 'high';
+/** A speech model. `done` is from 0 to 1. `wifi`: it starts by itself on Wi-Fi. `slow`: this phone can't make that voice as fast as it speaks. */
+export type Model = { state: 'none' | 'wifi' | 'loading' | 'failed' | 'ready'; done: number; mb: number; slow: boolean; problem?: string | null };
+/** The level in use, and what is downloaded. `hearing` is what understands the wearer. A model is missing only in a broken build. */
+export type Speech = { level: Level; hearing?: Model; medium?: Model; high?: Model };
 /** A photo or video attached in the chat, copied into the app's own folder. Duration is in seconds. */
 export type ChatFile = { uri: string; kind: 'photo' | 'video'; width: number; height: number; duration: number };
 export type Line = { role: 'user' | 'assistant'; text: string; files?: ChatFile[] };
@@ -25,7 +33,7 @@ export type DraftEvent = {
 };
 
 declare class GraphiteModule extends NativeModule<{
-  glasses: (g: Glasses) => void; answer: (a: Answer) => void; telegram: (t: Telegram) => void; draft: (d: DraftEvent) => void;
+  glasses: (g: Glasses) => void; answer: (a: Answer) => void; telegram: (t: Telegram) => void; draft: (d: DraftEvent) => void; voice: (v: Preview) => void; speech: (s: Speech) => void;
 }> {
   glasses(): Glasses;
   startGlasses(): void;
@@ -37,8 +45,15 @@ declare class GraphiteModule extends NativeModule<{
   setLook(look: Choice): void;
   voice(): VoiceChoice;
   setVoice(voice: VoiceChoice): void;
-  /** Says a short sample in that voice on the phone's speaker. */
-  previewVoice(voice: VoiceChoice): void;
+  /** Plays a short sample of that voice on the phone's speaker, without choosing it. It doesn't need the download. `voice` events follow. */
+  previewVoice(voice: VoiceChoice, level: Level): void;
+  stopPreview(): void;
+  speech(): Speech;
+  /** Answers with this level from now on. If it isn't on the phone, it's downloaded first and used once it's here. */
+  setLevel(level: Level): void;
+  getSpeech(id: 'hearing' | Level): void;
+  /** What is already here is kept, for next time. */
+  stopSpeech(id: 'hearing' | Level): void;
   chats(): string;
   saveChats(json: string): void;
   /** iPhone: light, dark or system. Android: light or dark. */

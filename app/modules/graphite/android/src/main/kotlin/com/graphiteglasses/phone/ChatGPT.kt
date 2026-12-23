@@ -16,6 +16,7 @@ import java.security.spec.RSAPublicKeySpec
 import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.CancellationException
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Signing in with ChatGPT and asking questions on the person's own plan.
@@ -289,6 +290,38 @@ class ChatGPT(private val store: Store, private val places: Places = Places(), p
 
     // Asking
 
+    private val warming = AtomicBoolean()
+    @Volatile private var warmed = 0L
+
+    /**
+     * Opens the connection while the person is still talking, so the question goes straight out. After a quiet while with the phone
+     * locked, Wi-Fi can need several seconds to answer again. Asking for the models costs nothing and also renews the token in time.
+     * It waits for the network, so don't call it on the main thread. Problems are left for [ask] to report.
+     */
+    fun warm() {
+        if (account?.planOn != true || warmed != 0L && seconds(warmed) < WARM_FOR || !warming.compareAndSet(false, true)) return
+        try {
+            again { accessToken().let { if (model == null) chosenModel(it) else get(places.api + "/models", it, wait = 10_000) } }
+            warmed = System.nanoTime()
+        } catch (e: Exception) {
+        } finally { warming.set(false) }
+    }
+
+    /** Tries once more when the connection was lost before ChatGPT said anything. A long wait isn't repeated. */
+    private fun <T> again(stop: Stop = Stop(), spoke: () -> Boolean = { false }, work: () -> T): T {
+        val start = System.nanoTime()
+        try { return work() } catch (e: Exception) {
+            val lost = e is IOException || e is Problem && e.kind == Kind.OFFLINE
+            if (!lost || spoke() || stop.stopped || seconds(start) > 25) throw e
+        }
+        note("trying again")
+        Thread.sleep(1000)
+        if (stop.stopped) throw CancellationException()
+        return work()
+    }
+
+    private fun seconds(since: Long) = (System.nanoTime() - since) / 1_000_000_000
+
     /**
      * Sends the chat and reports the answer piece by piece. Returns when ChatGPT says it is complete.
      * With tools, ChatGPT may ask the phone to run some first. Their results go back to it until it answers.
@@ -297,9 +330,13 @@ class ChatGPT(private val store: Store, private val places: Places = Places(), p
         val input = JSONArray(chat.map { it.item() })
         try {
             repeat(STEPS) {
-                val token = accessToken()
-                val round = respond(input, tools, token, stop, piece, last = false, quick)
-                    ?: respond(input, tools, accessToken(rejected = token), stop, piece, last = true, quick)!!
+                var spoke = false
+                val said = { s: String -> spoke = true; piece(s) }
+                val round = again(stop, { spoke }) {
+                    val token = accessToken()
+                    respond(input, tools, token, stop, said, last = false, quick)
+                        ?: respond(input, tools, accessToken(rejected = token), stop, said, last = true, quick)!!
+                }
                 if (tools == null || round.calls.isEmpty()) return
                 // Kept as they came, so ChatGPT can pick up where it stopped.
                 round.items.forEach { input.put(it) }
@@ -425,9 +462,9 @@ class ChatGPT(private val store: Store, private val places: Places = Places(), p
     /** Leaves out anything that could be a key, a code or an email address. */
     private fun safe(s: String?) = (s ?: "").replace(Regex("\\S+@\\S+"), "…").replace(Regex("(?=\\S*\\d)\\S{12,}"), "…").take(300)
 
-    private fun connect(url: String) = (URL(url).openConnection() as HttpURLConnection).apply {
-        connectTimeout = 20_000
-        readTimeout = 60_000
+    private fun connect(url: String, wait: Int = 60_000) = (URL(url).openConnection() as HttpURLConnection).apply {
+        connectTimeout = minOf(wait, 20_000)
+        readTimeout = wait
         useCaches = false
         instanceFollowRedirects = false
     }
@@ -438,8 +475,8 @@ class ChatGPT(private val store: Store, private val places: Places = Places(), p
         setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
     }, form(fields))
 
-    private fun get(url: String, token: String? = null) =
-        exchange(connect(url).apply { token?.let { setRequestProperty("Authorization", "Bearer $it") } }, null)
+    private fun get(url: String, token: String? = null, wait: Int = 60_000) =
+        exchange(connect(url, wait).apply { token?.let { setRequestProperty("Authorization", "Bearer $it") } }, null)
 
     private fun exchange(c: HttpURLConnection, body: String?): Pair<Int, JSONObject> = try {
         body?.let { b -> c.outputStream.use { it.write(b.toByteArray()) } }
@@ -466,6 +503,8 @@ class ChatGPT(private val store: Store, private val places: Places = Places(), p
             "You can only use other apps through the tools you are given."
         /** The most times one question may go back and forth with the tools. */
         const val STEPS = 6
+        /** How long an opened connection is counted on, in seconds. */
+        const val WARM_FOR = 30
         private val OVER = setOf("invalid_grant", "invalid_refresh_token", "token_expired", "refresh_token_expired", "refresh_token_invalidated", "refresh_token_reused")
 
         private fun base64(b: ByteArray) = Base64.getUrlEncoder().withoutPadding().encodeToString(b)

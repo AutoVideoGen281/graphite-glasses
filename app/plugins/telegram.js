@@ -7,6 +7,7 @@ module.exports = function telegram(config) {
   const id = (process.env.TELEGRAM_API_ID ?? '').trim();
   const hash = (process.env.TELEGRAM_API_HASH ?? '').trim();
   config = withInfoPlist(config, (c) => {
+    if (!id || !hash) console.warn('No Telegram app ID and key in app/.env.local, so this build has no Telegram.');
     c.modResults.GraphiteTelegramAPIID = id;
     c.modResults.GraphiteTelegramAPIHash = hash;
     return c;

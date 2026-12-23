@@ -4,7 +4,8 @@ import Foundation
 /// Call everything on the main queue. The Android app has the same file in Kotlin.
 ///
 /// The rules come from lukas-kit: one message at a time, and an ended turn never comes back.
-/// Confirming every reply piece takes about 33 ms each, so only every 20th and the last one are confirmed.
+/// Confirming a reply piece costs a whole Bluetooth round, so only every 200th and the last one are confirmed. iOS says when it has
+/// room for more. With every 20th, sound arrived barely faster than it plays.
 /// The glasses ask again for any piece that gets lost.
 ///
 /// Glasses that can take an open reply (protocol/BLUETOOTH.md) get the sound piece by piece while it is being made.
@@ -17,14 +18,23 @@ final class PhoneLink {
     final class Reply {
         fileprivate weak var link: PhoneLink?
         fileprivate let turn: UInt32
-        fileprivate init(link: PhoneLink, turn: UInt32) { self.link = link; self.turn = turn }
+        /// The most sound these glasses can take, in samples. Anything after it is dropped.
+        let longest: Int
+        fileprivate init(link: PhoneLink, turn: UInt32, pieces: Int) { self.link = link; self.turn = turn; longest = pieces * 160 }
         func add(_ samples: [Int16]) { link?.add(samples, turn: turn) }
         func end() { link?.end(turn: turn) }
     }
 
-    private static let confirmEvery = 20
-    private static let most = 1200
+    private static let confirmEvery = 200
+    /// A piece that was asked for is asked for again when this many newer ones came and it didn't.
+    private static let askAgain = 25
+    /// In pieces of 10 ms: 5 minutes of voice, and 60 s of sound for glasses that say they can take it. Others take 12 s.
+    static let longestVoice = 30_000, longestReply = 6000, shortReply = 1200
 
+    /// The wearer started talking. The rest of the voice, and the wish for an answer, come later.
+    var onTalking: () -> Void = {}
+    /// More of the voice, in order and without gaps, while the wearer is still talking. All of it comes again at the end.
+    var onVoice: ([Int16]) -> Void = { _ in }
     private(set) var online = false
     /// A message is on its way and Bluetooth isn't ready for the next one yet.
     private(set) var waiting = false
@@ -35,7 +45,17 @@ final class PhoneLink {
     private let write: (Data, Bool) -> Void
     private let report: (Event) -> Void
     private var recent: UInt32 = 0
-    private var input: G4.Input?
+    /// The voice so far, up to the first piece that is missing: `got` pieces.
+    private var voice: [Int16] = []
+    private var got = 0
+    /// Pieces that came after a missing one.
+    private var later: [Int: [Int16]] = [:]
+    /// The highest piece so far, and the last one asked for again, when the highest was `askedAt`.
+    private var top = -1, asked = -1, askedAt = 0
+    /// How many pieces there are, once the wearer let go.
+    private var pieces = 0
+    /// All of the voice is here.
+    private var heard = false
     private var control: Data?
     private var reply: [Data] = []
     private var next = 0
@@ -46,6 +66,8 @@ final class PhoneLink {
     private var farewell: Data?
     /// The glasses take an open reply: pieces go out as the sound is made.
     private var open = false
+    /// The most pieces these glasses take.
+    private var most = PhoneLink.shortReply
     /// Sound not yet in a piece: less than one piece in an open reply, all of it otherwise.
     private var sound: [Int16] = []
     private var samples = 0
@@ -81,7 +103,12 @@ final class PhoneLink {
 
     func endTurn() {
         turn = 0
-        input = nil
+        voice = []
+        got = 0
+        later = [:]
+        (top, asked, askedAt) = (-1, -1, 0)
+        pieces = 0
+        heard = false
         control = nil
         reply = []
         next = 0
@@ -113,8 +140,8 @@ final class PhoneLink {
         // A lost PLAYED or CANCEL notification must not block the next press.
         // Keep any pending write occupied until its callback drains.
         let startsTurn = m.n == 0 && (
-            (m.kind == 1 && m.k < 800 && m.body[2] < 89 && m.body[82] < 16)
-            || (m.kind == 10 && (1...800).contains(m.k)))
+            (m.kind == 1 && m.k < Self.longestVoice && m.body[2] < 89 && m.body[82] < 16)
+            || (m.kind == 10 && (1...Self.longestVoice).contains(m.k)))
         if startsTurn, isNewer(m.id) {
             if turn != 0 {
                 endTurn()
@@ -122,19 +149,24 @@ final class PhoneLink {
             }
             turn = m.id
             recent = m.id
-            input = G4.Input(id: m.id)
+            onTalking()
         }
         guard turn != 0, m.id == turn else { return }
         switch m.kind {
-        case 1, 10:
-            guard m.n == 0 else { return }
-            if let out = input?.ingest(m) { control = out }
+        case 1:
+            if !heard, m.n == 0, m.k < Self.longestVoice { take(m) }
+        case 10:
+            if m.n == 0, (1...Self.longestVoice).contains(m.k) {
+                if !heard { pieces = m.k }
+                control = check()
+            }
         case 14:
             if reply.isEmpty {
-                guard let input, input.accepted, !thinking, !ended else { return }
+                guard heard, !thinking, !ended else { return }
                 thinking = true
                 open = m.body[0] & 1 == 1
-                stream(input.pcm, Reply(link: self, turn: turn))
+                most = m.body[0] & 3 == 3 ? Self.longestReply : Self.shortReply
+                stream(Array(voice.prefix(pieces * 160)), Reply(link: self, turn: turn, pieces: most))
                 return
             } else if next == reply.count, repairs.isEmpty {
                 // The glasses ask again when no piece has reached them.
@@ -146,7 +178,7 @@ final class PhoneLink {
                 repairs = Self.missing(m, below: next)
                 if m.kind == 15, ended, next == reply.count { total = G4.packet(20, turn, 0, reply.count) }
             } else if m.n == reply.count, ended {
-                repairs = m.missing.filter { $0 < next }
+                repairs = Self.missing(m, below: min(next, m.n))
             }
         case 17, 18:
             endTurn()
@@ -156,10 +188,41 @@ final class PhoneLink {
         pump()
     }
 
+    /// The kit's `G4.Input` does this too, but stops at 8 seconds and only works once the wearer let go.
+    private func take(_ m: G4.Frame) {
+        guard m.k >= got, later[m.k] == nil else { return }
+        var piece = A2.Audio()
+        // A damaged piece counts as missing.
+        guard piece.append(Data([1, 2, 1, 0, 0] + m.body)) else { return }
+        later[m.k] = Array(piece.pcm[0..<160])
+        top = max(top, m.k)
+        let from = got
+        while let next = later.removeValue(forKey: got) {
+            voice += next
+            got += 1
+        }
+        if got > from { onVoice(Array(voice[from * 160..<got * 160])) }
+        if pieces > 0 {
+            if got > from { control = check() }
+        } else if got < top, got != asked || top >= askedAt + Self.askAgain {
+            // Pieces arrive in order, so a gap is a lost piece. Asking now leaves less to repair at the end.
+            (asked, askedAt) = (got, top)
+            control = G4.packet(11, turn, got)
+        }
+    }
+
+    /// The wearer let go: asks for the first piece that is missing, or says all of it is here.
+    private func check() -> Data {
+        if !heard, got < pieces { return G4.packet(11, turn, got) }
+        heard = true
+        later = [:]
+        return G4.packet(13, turn, pieces)
+    }
+
     // A canceled or newer turn never gets an old answer.
     private func add(_ more: [Int16], turn id: UInt32) {
         guard thinking, id == turn, !more.isEmpty else { return }
-        let room = Self.most * 160 - samples
+        let room = most * 160 - samples
         guard room > 0 else { return }
         let more = more.count > room ? Array(more.prefix(room)) : more
         samples += more.count
@@ -204,7 +267,7 @@ final class PhoneLink {
         }
     }
 
-    /// Types 15 and 19 with n = 0: the gaps the glasses list, among the pieces sent so far.
+    /// Types 15 and 19: the gaps the glasses list, among the pieces sent so far.
     private static func missing(_ m: G4.Frame, below next: Int) -> [Int] {
         guard m.k < next else { return [] }
         if m.body[0] & 1 == 0 { return [m.k] }

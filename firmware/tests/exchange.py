@@ -115,11 +115,12 @@ def run(b, open_reply):
         assert all(p[8:10] == bytes(2) and p[10:93] == r[10:93] for (p, _), r in zip(packets, ref))
         ends = [(p, ack) for p, ack in b.writes if p[1] == 20]
         assert len(ends) == 1 and int.from_bytes(ends[0][0][8:10], "little") == 166 and ends[0][1]
-        assert [i for i, (_, ack) in enumerate(packets, 1) if ack] == list(range(20, 161, 20))
+        assert [i for i, (_, ack) in enumerate(packets, 1) if ack] in (list(range(20, 161, 20)), [])
         print("PASS open reply: the same 166 sound pieces with n = 0, then the total, confirmation cadence and playback")
     else:
         assert b"".join(p for p, _ in packets) == reference
-        assert [i for i, (_, ack) in enumerate(packets, 1) if ack] == list(range(20, 161, 20)) + [166]
+        # Android confirms every 20th piece, the iPhone every 200th, and both the last one.
+        assert [i for i, (_, ack) in enumerate(packets, 1) if ack] in (list(range(20, 161, 20)) + [166], [166])
         print("PASS live uplink before release, 166 exact reply packets, confirmation cadence and playback")
     b.events.clear()
     b.start(lambda p: p[1] == 1 and p[6] == 4)
@@ -153,7 +154,7 @@ def run(b, open_reply):
     b.board_step("cancel", lambda p: p[1] == 18)
     assert b.idle and b.turn == old and b.pending[1] == 13
     b.peer(frame(10, old+1, 0))
-    b.peer(frame(1, old+1, 800))
+    b.peer(frame(1, old+1, 30000))
     assert b.turn == old
     b.start()
     b.peer(frame(17, old))
@@ -180,13 +181,14 @@ def run(b, open_reply):
     b.board_step("release")
     assert b.turn == 0 and b.idle and not b.output
     b.board_step("cap")
-    assert b.blocks == 800
+    cap = 30000 if open_reply else 800
+    assert b.blocks == cap
     for _ in range(170):
         b.advance()
-    assert b.samples == 128000 and not b.output
+    assert b.samples == cap * 160 and not b.output
     b.board_step("release")
     b.finish()
-    print("PASS microphone failure and eight-second cap with release interlock")
+    print(f"PASS microphone failure and {cap // 100}-second cap with release interlock")
     start = b.played
     for _ in range(30):
         b.start()

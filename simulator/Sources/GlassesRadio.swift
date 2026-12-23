@@ -14,6 +14,10 @@ final class GlassesRadio: NSObject, CBPeripheralManagerDelegate {
     var loseReply: Set<Int> = []
     var loseVoice: Set<Int> = []
     var silent = false
+    /// With two phones around, only this one: the start of its ID.
+    var only = ""
+    /// Who is connected, for the bench: its ID and how long its messages may be.
+    var onPhone: (String, Int) -> Void = { _, _ in }
 
     init(engine: GlassesEngine, onLink: @escaping (String, Bool) -> Void) {
         self.engine = engine
@@ -81,7 +85,8 @@ final class GlassesRadio: NSObject, CBPeripheralManagerDelegate {
     }
 
     func peripheralManager(_ p: CBPeripheralManager, central: CBCentral, didSubscribeTo c: CBCharacteristic) {
-        guard phone == nil || phone?.identifier == central.identifier else { return }
+        onPhone(String(central.identifier.uuidString.prefix(8)), central.maximumUpdateValueLength)
+        guard phone == nil || phone?.identifier == central.identifier, only.isEmpty || central.identifier.uuidString.hasPrefix(only) else { return }
         phone = central
         onLink(central.maximumUpdateValueLength >= 97 ? "Phone connected" : "Phone connected, but its messages are too short", true)
     }

@@ -77,6 +77,8 @@ class TDLibTelegram(private val context: Context, private val store: ChatGPT.Sto
         val id = tdlib.createClientId()
         client = id
         Receiver.add(id, this)
+        // Only errors. By default TDLib writes everything it does, chats included, to the app's output.
+        tdlib.send(id, JSONObject().put("@type", "setLogVerbosityLevel").put("new_verbosity_level", 1).toString())
         // Any request wakes the client up. Its first update asks for the settings below.
         tdlib.send(id, JSONObject().put("@type", "getOption").put("name", "version").toString())
     }

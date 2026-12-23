@@ -41,7 +41,7 @@ int main(){
  assert(writes==0&&!requested);
  puts("PASS short recording never starts playback");
 
- fresh();record(false);spin(1200);assert(count4==ASK&&stage==UPLOAD&&!requested);
+ fresh();record(false);spin(ASK+400);assert(count4==ASK&&stage==UPLOAD&&!requested);
  commit();inject(packet(ANSWER,0,1,turn));spin(50);
  assert(stage==ARMED&&!writes&&!requested);
  sw=HIGH;spin(60);assert(writes==9);wipe();
@@ -70,14 +70,14 @@ int main(){
  // Open reply: pieces with n=0, then type 20 with the total.
  auto ends=[](int n){Frame e;e.make(ENDS5,turn,0,n);return e;};
  fresh();record();commit();sent.clear();spin(300);
- bool says=false;for(auto &p:sent)if(p[1]==READY&&p[10]==1)says=true;
+ bool says=false;for(auto &p:sent)if(p[1]==READY&&p[10]==3)says=true;
  assert(says);sent.clear();
  for(int k=0;k<64;k++)inject(packet(ANSWER,k,0,turn));
  assert(stage==WAITING&&open5&&!expected);
  inject(packet(ANSWER,64,0,turn));assert(stage==PLAYING&&!expected);
  for(int k=65;k<150;k++)inject(packet(ANSWER,k,0,turn));
  inject(packet(ANSWER,150,151,turn));assert(got==150);
- inject(ends(0));inject(ends(149));inject(ends(1201));assert(!expected);
+ inject(ends(0));inject(ends(149));inject(ends(SAY+1));assert(!expected);
  inject(ends(150));assert(expected==150);
  for(int i=0;i<400&&stage!=IDLE;i++)loop();
  assert(stage==IDLE&&writes==158);wipe();
@@ -115,4 +115,55 @@ int main(){
  for(int i=0;i<400&&stage!=IDLE;i++)loop();
  assert(stage==IDLE&&writes==78);wipe();
  puts("PASS open reply gap is asked for with n=0 and repaired");
+
+ // The longest answer: a minute of sound, made a little faster than it plays, with one piece lost on the way.
+ fresh();record();commit();
+ int fed=0;
+ for(int i=0;i<20000&&stage!=IDLE;i++){
+  if(fed<SAY){if(fed!=4321)deliver(packet(ANSWER,fed,0,turn));if(++fed==SAY)deliver(ends(SAY));}
+  if(i==5000)deliver(packet(ANSWER,4321,0,turn));
+  loop();
+ }
+ assert(stage==IDLE&&writes==SAY+8);wipe();
+ puts("PASS a 60 second open reply plays to the end");
+
+ // The same minute, arriving no faster than it plays, or 10% slower: a few seconds in hand, then no pause.
+ for(int tenths:{100,110}){
+  fresh();record();commit();
+  int in=0,began=0,dried=0;uint32_t t0=millis();
+  for(int i=0;i<200000&&stage!=IDLE;i++){
+   while(in<SAY&&millis()-t0>=uint32_t(in*tenths/10)){deliver(packet(ANSWER,in,0,turn));if(++in==SAY)deliver(ends(SAY));}
+   if(stage==WAITING)delay(1);
+   loop();
+   if(stage==PLAYING&&!began)began=in;
+   if(hold5)++dried;
+  }
+  assert(stage==IDLE&&writes==SAY+8&&!dried);
+  assert(tenths==100?began>=500&&began<=600:began>=950&&began<=1150);wipe();
+ }
+ puts("PASS a slow connection starts with enough in hand and never pauses");
+
+ // The phone may ask for a lost block while the wearer is still talking.
+ fresh();record(false);
+ int before4=count4;uint8_t third[BODY];memcpy(third,store4->packets[3],BODY);
+ sent.clear();inject(packet(FETCH,3,0,turn));spin(100);
+ int again=0,fresh4=0;
+ for(auto &p:sent)if(p[1]==VOICE){Frame f;memcpy(f.b,p.data(),N);if(f.get(6,2)==3){++again;assert(!memcmp(f.b+10,third,BODY));}else ++fresh4;}
+ assert(stage==RECORD&&again==1&&count4==before4+fresh4&&fresh4>=9);
+ sw=HIGH;spin(50);assert(stage==UPLOAD);
+ // Many lost blocks take a while. The turn goes on as long as the phone asks for new ones.
+ for(int k=4;k<8;k++){delay(20000);inject(packet(FETCH,k,0,turn));assert(stage==UPLOAD);}
+ delay(31000);loop();assert(stage==IDLE);
+ auto *bytes=(const uint8_t*)store4;
+ for(size_t i=0;i<sizeof(Storage);i++)assert(!bytes[i]);
+ wipe();
+ puts("PASS lost voice is sent again while recording, and nothing said stays in memory");
+
+ fresh();record();commit();
+ for(int k=0;k<70;k++)inject(packet(ANSWER,k,0,turn));
+ assert(stage==PLAYING);
+ for(int i=0;i<200&&!hold5;i++)loop();
+ delay(29000);loop();assert(stage==PLAYING);
+ delay(2000);loop();assert(stage==IDLE);wipe();
+ puts("PASS an open reply that stops coming is given up after 30 s");
 }

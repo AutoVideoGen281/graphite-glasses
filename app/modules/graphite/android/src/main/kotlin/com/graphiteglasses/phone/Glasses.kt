@@ -22,7 +22,7 @@ internal class Glasses(private val context: Context, private val voice: Voice) :
     var onChange: (() -> Unit)? = null
 
     private val main = Handler(Looper.getMainLooper())
-    private val connection by lazy { GlassesConnection(context, voice::answer, this) }
+    private val connection by lazy { GlassesConnection(context, voice::answer, this).also { it.onTalking = voice::wake; it.onVoice = voice::listen } }
     private var wanted = false
     private val again = Runnable { look() }
 
@@ -31,7 +31,11 @@ internal class Glasses(private val context: Context, private val voice: Voice) :
             if (!wanted) return
             when (i.getIntExtra(BluetoothAdapter.EXTRA_STATE, 0)) {
                 BluetoothAdapter.STATE_ON -> look()
-                BluetoothAdapter.STATE_OFF -> set("off", "Turn on Bluetooth")
+                BluetoothAdapter.STATE_OFF -> {
+                    // Android ended the search without saying so. Without this, it wouldn't start again.
+                    connection.stopScan()
+                    set("off", "Turn on Bluetooth")
+                }
             }
         }
     }

@@ -17,13 +17,17 @@ class Message private constructor(val type: Int, val turn: Int, val k: Int, val 
     /** For types 15 and 19: which reply pieces the glasses are missing. */
     val missing: List<Int>
         get() = when {
-            type != REPLY_MISSING && type != REPLY_MISSING_ALT || n !in 1..1200 || k >= n -> emptyList()
+            type != REPLY_MISSING && type != REPLY_MISSING_ALT || n !in 1..LONGEST_REPLY || k >= n -> emptyList()
             body[0].toInt() and 1 == 0 -> listOf(k)
             else -> (0 until minOf(n - k, 664)).filter { body[it / 8].toInt() shr (it % 8) and 1 == 1 }.map { k + it }
         }
 
     companion object {
         const val SIZE = 97
+        /** In pieces of 10 ms: 5 minutes of voice, and 60 s of sound for glasses that say they can take it. Others take 12 s. */
+        const val LONGEST_VOICE = 30_000
+        const val LONGEST_REPLY = 6000
+        const val SHORT_REPLY = 1200
         const val SERVICE = "4fee8400-0622-4841-8d74-58a84ad9ed12"
         const val FROM_GLASSES = "4fee8401-0622-4841-8d74-58a84ad9ed12"
         const val TO_GLASSES = "4fee8402-0622-4841-8d74-58a84ad9ed12"
