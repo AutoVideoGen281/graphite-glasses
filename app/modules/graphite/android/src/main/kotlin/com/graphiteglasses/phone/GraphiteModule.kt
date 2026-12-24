@@ -17,11 +17,11 @@ import expo.modules.kotlin.records.Record
 import java.util.concurrent.CancellationException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import kotlin.math.roundToInt
 
 /** Lives as long as the app, not the screen. The glasses must keep working when the screen is gone. */
 internal class Phone(context: Context) {
     val gpt = ChatGPT(SafeStore(context), places(context), note = { Log.i("Graphite", it) })
-    val glasses = Glasses(context)
     val saved = context.getSharedPreferences("graphite", Context.MODE_PRIVATE)!!
     // A stand-in for testing the screens (the code is 12345): only in builds for testing, and only after
     // adb shell run-as com.graphiteglasses.graphite touch files/fake-telegram
@@ -29,6 +29,9 @@ internal class Phone(context: Context) {
         if ((context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 && java.io.File(context.filesDir, "fake-telegram").exists()) FakeTelegram()
         else TDLibTelegram(context, SafeStore(context))
     val drafts = Drafts()
+    val connectors = Connectors(telegram)
+    val voice = Voice(context, gpt, connectors)
+    val glasses = Glasses(context, voice)
     val attachments = Attachments(context)
 
     companion object {
@@ -77,6 +80,12 @@ class GraphiteModule : Module() {
     @Volatile private var answered = 0
 
     private fun glasses() = mapOf("state" to phone.glasses.state, "problem" to phone.glasses.problem)
+    private fun speech() = phone.voice.run {
+        mapOf("level" to speaker.level) + models.packs.values.associate {
+            it.id to mapOf("state" to models.state(it.id).name.lowercase(), "done" to models.done(it.id).toDouble() / it.bytes, "mb" to (it.bytes / 1e6).roundToInt(),
+                "problem" to models.problem(it.id), "slow" to speaker.slow(it.id))
+        }
+    }
     /** Shows the icon setIcon asked for, if it isn't showing yet. Only while the app is out of sight. */
     private fun switchIcon() {
         val look = phone.saved.getString("icon", null) ?: return
@@ -95,14 +104,17 @@ class GraphiteModule : Module() {
 
     override fun definition() = ModuleDefinition {
         Name("Graphite")
-        Events("glasses", "answer", "telegram", "draft")
+        Events("glasses", "answer", "telegram", "draft", "voice", "speech")
 
         OnCreate {
             main.post { phone.glasses.onChange = { sendEvent("glasses", glasses()) } }
             phone.telegram.onChange = { sendEvent("telegram", it.map()) }
+            phone.voice.models.onChange = { sendEvent("speech", speech()) }
+            main.post { phone.voice.onPreview = { which, ms, levels -> sendEvent("voice", mapOf("voice" to which, "ms" to ms, "levels" to levels)) } }
         }
         // Android doesn't say when the person closes the browser page. If they are back here without an answer, they did.
         OnActivityEntersForeground {
+            work.execute { phone.voice.models.resume() }
             val server = signIn
             val page = pages
             if (server != null) main.postDelayed({ if (signIn === server && pages == page && answered < page) server.stop() }, 900)
@@ -122,6 +134,16 @@ class GraphiteModule : Module() {
 
         Function("look") { phone.saved.getString("look", "system") }
         Function("setLook") { look: String -> phone.saved.edit().putString("look", look).apply() }
+        // The glasses' voice: female or male.
+        Function("voice") { phone.voice.speaker.choice }
+        Function("setVoice") { which: String -> phone.voice.speaker.choice = which }
+        Function("previewVoice") { which: String, level: String -> phone.voice.preview(which, level) }
+        // How good the voice is: low, medium or high. The last two, and what hears the wearer, are downloads.
+        Function("speech") { speech() }
+        Function("setLevel") { level: String -> work.execute { phone.voice.use(level) } }
+        Function("getSpeech") { id: String -> work.execute { phone.voice.models.get(id) } }
+        Function("stopSpeech") { id: String -> work.execute { phone.voice.models.stop(id) } }
+        Function("stopPreview") { phone.voice.stopPreview() }
         // Saved chats stay on this phone, in the app's own private folder.
         Function("chats") { java.io.File(context.filesDir, "chats.json").takeIf { it.exists() }?.readText() ?: "[]" }
         Function("saveChats") { json: String ->
@@ -180,10 +202,10 @@ class GraphiteModule : Module() {
                     val messages = phone.attachments.messages(lines)
                     // The attachments ChatGPT may send: those of the newest question that has any.
                     val files = lines.lastOrNull { it.files.isNotEmpty() }?.files ?: emptyList()
-                    val tools = if (phone.telegram.status.state == "connected") TelegramTools(phone.telegram, files) { d ->
+                    val tools = phone.connectors.tools(files, aloud = false) { d ->
                         phone.drafts.add(d)
                         sendEvent("draft", draft(d, id))
-                    } else null
+                    }
                     phone.gpt.ask(messages, stop, tools) { tell("text" to it) }
                     tell("done" to true)
                 } catch (e: CancellationException) {

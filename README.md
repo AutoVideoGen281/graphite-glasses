@@ -16,21 +16,21 @@ Working on the board? Read [Start here, Lukas](START-HERE-LUKAS.md) first.
 
 ## What works now
 
-**The real app** sets up the glasses: it finds them and pairs, then the person signs in with their own ChatGPT account. After that they can type questions and ChatGPT answers. Only text for now. The battery and the photos on the home screen are examples, because the glasses don't send them yet.
+**The real app** sets up the glasses: it finds them and pairs, then the person signs in with their own ChatGPT account. After that they can type questions, or hold the glasses' button and ask out loud. The phone turns the voice into text, asks ChatGPT, and speaks the answer through the glasses while ChatGPT is still writing it. Telegram works in the chat and by voice. See [Speaking with the glasses](docs/speech.md) and [the voice report](docs/voice-report.md). The battery and the photos on the home screen are examples, because the glasses don't send them yet.
 
 **The small test apps** do one thing: hold and release the button, and the glasses say "Graphite is ready". The sound is a recording.
 
-There is no camera, speech or wake word yet, and no real board has been tested. The Mac simulator and the [A8 host integration suite](firmware/README.md) exercise different parts of that path.
+There is no camera or wake word yet, and no real board has been tested. The Mac simulator and the [A8 host integration suite](firmware/README.md) exercise different parts of that path.
 
 ## How the apps are built
 
 - **Screens:** React Native, made once for both phones.
-- **Everything that must work while the phone is locked:** Swift on iPhone and Kotlin on Android. That is the glasses link, the ChatGPT request, and later turning speech into text and back.
+- **Everything that must work while the phone is locked:** Swift on iPhone and Kotlin on Android. That is the glasses link, the ChatGPT request, and turning speech into text and back.
 - **The glasses link is shared.** The small test apps use the same files as the real app, from `app/modules/graphite`.
 
 ### ChatGPT
 
-People sign in on OpenAI's own page, in their browser. Their Plus or Pro plan covers the questions. There is no server of ours and no API key. The sign-in is kept encrypted on the phone. The app sends only the open chat, saves no chats, and gives ChatGPT no tools or connectors.
+People sign in on OpenAI's own page, in their browser. Their Plus or Pro plan covers the questions. There is no server of ours and no API key. The sign-in is kept encrypted on the phone. The app sends only the open chat, and ChatGPT's only tools are the connectors the person turned on, like Telegram. Nothing is sent from them without the person's OK.
 
 This uses OpenAI's sign-in for open-source apps, so it only fits while this repo is public.
 
@@ -39,7 +39,7 @@ This uses OpenAI's sign-in for open-source apps, so it only fits while this repo
 | To do this | You need |
 |---|---|
 | Run the pretend glasses | A Mac with an Apple chip, macOS 14 or newer, and Xcode |
-| Build the real app | Everything for the phone you use, plus Node 24. For iPhone also CocoaPods |
+| Build the real app | Everything for the phone you use, plus Node 24. For iPhone also CocoaPods. Run `sh scripts/get-speech.sh` once for the speech library and the voices inside the app. The app downloads the rest itself |
 | Build the small iPhone app | Xcode, an Apple ID (free is enough), and an iPhone with iOS 17 or newer |
 | Build the small Android app | Android Studio with Android SDK 37.1, Java 17, and a phone with Android 13 or newer |
 | Run the phone tests | The pretend glasses and a phone with the app. Python 3 comes with Xcode |
@@ -48,10 +48,10 @@ We built everything with Xcode 27.1 on macOS 26. Gradle, which builds the Androi
 
 ## Try it without a board
 
-1. Build the pretend glasses with `simulator/build.sh`, then open `simulator/build/Pretend glasses.app`. Allow Bluetooth when the Mac asks.
+1. Build the pretend glasses with `simulator/build.sh`, then open `simulator/build/Pretend glasses.app`. Allow Bluetooth when the Mac asks. Its other two modes, Speech to text and Text to speech, compare speech models at the speed of different phones. They need the models in `app/modules/graphite/vendor/lab`, which are not in the repo, and CMake.
 2. Install the app on a phone, as below, and open it.
 3. The real app finds the glasses by itself. In the small test apps, pick them from the list. They may show up under the Mac's name.
-4. On the Mac, hold the round button and let go. The Mac should speak, and show how long the reply took.
+4. On the Mac, hold the round button, ask a question into the Mac's microphone and let go. The answer should play from the Mac, and the window shows how long it took. The small test apps reply with the recording.
 5. Turn "Glasses power" off during a reply. The phone should notice, and nothing should play later. Turn it back on, connect again and press once more.
 
 ### Install the real app
@@ -99,7 +99,8 @@ For an iPhone, use `manual speed locked` instead. Connect from the phone when it
 - Test lost connections on the iPhone. Speed and a locked phone are tested.
 - On iPhone, let iOS wake the app after closing it to free memory.
 - Verify the [A8 voice bench](firmware/README.md) on a matching board and measure locked-phone acoustic latency.
-- Spoken AI answers instead of the recording. Speech to text and text to speech run on the phone.
+- Test spoken answers with a real board.
+- Decide the app size and the voice licences before a release (see [Speaking with the glasses](docs/speech.md#things-to-decide-before-a-release)).
 - Real battery level and photos from the glasses.
 - Photo editing comes later. It needs a paid OpenAI key, which must never be inside the apps or this repo.
 

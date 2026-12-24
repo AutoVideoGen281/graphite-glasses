@@ -4,10 +4,13 @@ import Svg, { Path } from 'react-native-svg';
 
 import { refreshAccount, useAccount, useConnect } from './account';
 import { Choice, Graphite, USAGE } from './graphite';
-import { Busy, Button, ChatGPTLogo, chooseLook, FadeIn, Icon, IconName, RoundButton, Text, Title, useFit, useLook } from './look';
-import { useGlasses } from './Pairing';
+import { Busy, Button, ChatGPTLogo, chooseLook, FadeIn, Icon, RoundButton, Text, Title, useFit, useLook } from './look';
+import { DayArc } from './DayArc';
+import { Hearing, Pill } from './Hearing';
 import { useTelegram } from './telegram';
 import { charge, chargeLength, panel } from './shapes';
+import { Turntable } from './Turntable';
+import { VoiceChooser } from './VoiceChooser';
 
 export function Settings({ onBack, onSetUp, onSignedOut, onTelegram }: { onBack: () => void; onSetUp: () => void; onSignedOut: () => void; onTelegram: () => void }) {
   const l = useLook();
@@ -15,7 +18,6 @@ export function Settings({ onBack, onSetUp, onSignedOut, onTelegram }: { onBack:
   const account = useAccount();
   const { waiting, why, connect, cancel } = useConnect();
   const [note, setNote] = useState<string>();
-  const glasses = useGlasses();
   const telegram = useTelegram();
   const on = !!account?.planOn;
 
@@ -62,19 +64,24 @@ export function Settings({ onBack, onSetUp, onSignedOut, onTelegram }: { onBack:
         <Section title="Connectors">
           <Row title="Telegram" onPress={onTelegram} start={<Icon name="plane" size={21} color={l.mute} />}
             end={<View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <Text size={15} mute>{telegram.state === 'connected' ? 'On' : telegram.state === 'off' || telegram.state === 'unavailable' ? 'Off' : 'Setting up'}</Text>
+              <Text size={15} mute>{telegram.state === 'connected' ? 'On' : telegram.state === 'off' ? 'Off' : telegram.state === 'unavailable' ? 'Not in this build' : 'Setting up'}</Text>
               <Icon name="next" size={18} color={l.mute} />
             </View>} />
         </Section>
 
-        <Section title="Appearance">
-          <AppearanceRows />
+        <Section title="Voice" plain>
+          <Hearing />
+          <VoiceChooser />
         </Section>
 
-        <Section title="Glasses">
-          <Row title={glasses.state === 'connected' ? 'Connected' : glasses.state === 'looking' || glasses.state === 'connecting' ? 'Looking for them' : 'Not connected'}
-            end={<View style={{ width: 8, height: 8, borderRadius: 4, borderWidth: 1.5, borderColor: glasses.state === 'connected' ? l.ink : l.mute, backgroundColor: glasses.state === 'connected' ? l.ink : undefined }} />} />
-          <Row title="Set up again" onPress={onSetUp} />
+        <Section title="Appearance" plain>
+          {/* The icon changes after the screen has, so the two don't happen at once. */}
+          <DayArc onPick={(c) => { applyLook(c); setTimeout(() => iconFor(c), 700); }} />
+        </Section>
+
+        <Section title="Glasses" plain>
+          <Turntable />
+          <Pill title="Set up again" label="Set up the glasses again" onPress={onSetUp} style={{ alignSelf: 'center', marginTop: 4 }} />
         </Section>
       </ScrollView>
 
@@ -88,16 +95,16 @@ export function Settings({ onBack, onSetUp, onSignedOut, onTelegram }: { onBack:
 }
 
 /** A plain list: rows with thin lines between them, like the phone's own settings. */
-function Section({ title, children }: { title?: string; children: ReactNode }) {
+function Section({ title, plain, children }: { title?: string; plain?: boolean; children: ReactNode }) {
   const l = useLook();
   return (
     <View style={{ marginTop: title ? 36 : 0 }}>
       {title && <Text accessibilityRole="header" size={14} mute style={{ marginHorizontal: 24, marginBottom: 8 }}>{title}</Text>}
-      <View style={{ borderTopWidth: StyleSheet.hairlineWidth, borderColor: l.line }}>{children}</View>
+      <View style={!plain && { borderTopWidth: StyleSheet.hairlineWidth, borderColor: l.line }}>{children}</View>
     </View>
   );
 }
-function Row({ title, onPress, end, start, role = 'button', checked }: { title: string; onPress?: () => void; end?: ReactNode; start?: ReactNode; role?: 'button' | 'link' | 'radio'; checked?: boolean }) {
+function Row({ title, onPress, end, start, role = 'button' }: { title: string; onPress?: () => void; end?: ReactNode; start?: ReactNode; role?: 'button' | 'link' }) {
   const l = useLook();
   const inside = (
     <View style={[styles.row, { borderColor: l.line }]}>
@@ -108,7 +115,7 @@ function Row({ title, onPress, end, start, role = 'button', checked }: { title: 
   );
   if (!onPress) return <View accessible>{inside}</View>;
   return (
-    <Pressable accessibilityRole={role} accessibilityState={role === 'radio' ? { checked } : undefined} onPress={onPress}
+    <Pressable accessibilityRole={role} onPress={onPress}
       style={({ pressed }) => ({ backgroundColor: pressed ? l.solid : undefined })}>
       {inside}
     </Pressable>
@@ -158,9 +165,6 @@ function PlanLens({ state }: { state: 'off' | 'waiting' | 'on' }) {
   );
 }
 
-const CHOICES: { id: Choice; title: string; icon: IconName }[] = [
-  { id: 'system', title: 'Same as phone', icon: 'phone' }, { id: 'light', title: 'Light', icon: 'sun' }, { id: 'dark', title: 'Dark', icon: 'moon' },
-];
 /** React Native tells every screen, the status bar and the keyboard. */
 export function applyLook(c: Choice) {
   chooseLook(c);
@@ -170,28 +174,6 @@ export function applyLook(c: Choice) {
 export function iconFor(c: Choice) {
   if (Platform.OS === 'ios') return Graphite.setIcon(c);
   Graphite.setIcon(c === 'system' ? (Appearance.getColorScheme() === 'light' ? 'light' : 'dark') : c);
-}
-
-function AppearanceRows() {
-  const l = useLook();
-  const [choice, setChoice] = useState<Choice>(() => Graphite.look());
-  const pick = (c: Choice) => {
-    if (c === choice) return;
-    setChoice(c);
-    Graphite.setLook(c);
-    applyLook(c);
-    // After the screen has changed colour, so the two don't happen at once.
-    setTimeout(() => iconFor(c), 500);
-  };
-  return (
-    <View accessibilityRole="radiogroup" accessibilityLabel="Appearance">
-      {CHOICES.map((c) => (
-        <Row key={c.id} role="radio" checked={c.id === choice} title={c.title} onPress={() => pick(c.id)}
-          start={<Icon name={c.icon} size={21} color={l.mute} />}
-          end={c.id === choice ? <Icon name="check" size={22} color={l.ink} bold /> : <View style={{ width: 22 }} />} />
-      ))}
-    </View>
-  );
 }
 
 const styles = StyleSheet.create({

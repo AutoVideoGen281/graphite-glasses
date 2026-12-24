@@ -44,6 +44,8 @@ class H(http.server.BaseHTTPRequestHandler):
         if u.path == "/mode":
             mode.clear(); mode.update(q); log.clear(); return self.out(200, {})
         if u.path == "/log": return self.out(200, log)
+        # A speech model's file, for the downloads.
+        if u.path.startswith("/speech/"): return self.out(200, (b"damaged" if u.path.endswith(mode.get("damage") or "/") else b"") + u.path.encode() * 5000)
         if u.path == "/jwks": return self.out(200, {"keys": [{"kty": "RSA", "kid": "k1", "alg": "RS256", "n": b64(N), "e": "AQAB"}]})
         if u.path == "/v1/models":
             if self.headers["Authorization"] != f"Bearer {live['access']}": return self.out(401, {"detail": "no"})
@@ -94,6 +96,8 @@ class H(http.server.BaseHTTPRequestHandler):
             self.send_response(200); self.send_header("Content-Type", "text/event-stream"); self.send_header("Connection", "close"); self.end_headers()
             say = lambda e: (self.wfile.write(f"event: {e['type']}\ndata: {json.dumps(e, ensure_ascii=False)}\n\n".encode()), self.wfile.flush())
             say({"type": "response.created"})
+            # The connection is lost before ChatGPT says anything, this many times.
+            if int(mode.get("mute", 0)) > 0: mode["mute"] = int(mode["mute"]) - 1; return
             if "tools" in b: return self.tools(b, say)
             last = b['input'][-1]['content']
             if isinstance(last, list):

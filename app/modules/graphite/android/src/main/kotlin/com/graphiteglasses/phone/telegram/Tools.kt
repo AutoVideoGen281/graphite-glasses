@@ -7,23 +7,28 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * What ChatGPT may do with Telegram: find a chat and prepare a message.
- * Preparing only shows the message to the person. Sending is up to them, so ChatGPT can't send anything on its own.
+ * Preparing only holds the message for the person. Sending is up to them, so ChatGPT can't send anything on its own:
+ * in the chat they tap Send, and on the glasses ([aloud]) they say yes, which the phone checks itself.
  */
 class TelegramTools(
     private val account: TelegramAccount,
     /** The photos and videos of the newest question that had any. */
     private val files: List<Attachment>,
+    private val aloud: Boolean = false,
     private val onDraft: (Draft) -> Unit,
 ) : ChatGPT.Tools {
-    override val definitions = DEFINITIONS
+    override val definitions = if (aloud) ALOUD else DEFINITIONS
 
     override val guide get() =
         "The person's Telegram is connected. To message someone, call find_telegram_chat, then prepare_telegram_message with the chat_id. " +
             "If several chats match and it isn't clear which one they mean, ask them first. " +
             "Write the message the way they asked, in their words, adding nothing. " +
-            "prepare_telegram_message only shows the message to the person: it is sent when they tap Send. " +
-            "After preparing it, say in one short sentence that it's ready for them to check. Never say a message was sent. " +
-            if (files.isEmpty()) "They haven't attached any photos or videos." else "They attached ${count(files)} in this chat."
+            if (aloud) "They are talking through their glasses. prepare_telegram_message holds the message until they say yes, and the phone asks them. " +
+                "So never ask whether to send before calling it: call prepare_telegram_message first. " +
+                "Then say who it's for and read the message back, and end with exactly: Should I send it? Never say a message was sent."
+            else "prepare_telegram_message only shows the message to the person: it is sent when they tap Send. " +
+                "After preparing it, say in one short sentence that it's ready for them to check. Never say a message was sent. " +
+                if (files.isEmpty()) "They haven't attached any photos or videos." else "They attached ${count(files)} in this chat."
 
     override fun run(name: String, arguments: String): String {
         val args = runCatching { JSONObject(arguments) }.getOrDefault(JSONObject())
@@ -48,7 +53,7 @@ class TelegramTools(
                     if (text.isEmpty() && attach.isEmpty()) return json("error" to "The message is empty.")
                     val chat = account.chat(id)
                     onDraft(Draft(UUID.randomUUID().toString(), chat, text, attach))
-                    json("status" to "waiting for the person to tap Send", "to" to chat.name, "attached" to if (attach.isEmpty()) "nothing" else count(attach))
+                    json("status" to if (aloud) "waiting for the person to say yes" else "waiting for the person to tap Send", "to" to chat.name, "attached" to if (attach.isEmpty()) "nothing" else count(attach))
                 }
                 else -> json("error" to "There's no tool called $name.")
             }
@@ -73,6 +78,23 @@ class TelegramTools(
                "chat_id": {"type": "integer", "description": "From find_telegram_chat"},
                "text": {"type": "string", "description": "The message, written the way the person asked. Can be empty when only sending attachments."},
                "attach": {"type": "boolean", "description": "True to include the photos and videos the person attached in this chat"}}}}
+        ]
+        """.trimIndent()
+
+        /** On the glasses: no attachments, and a spoken yes instead of Send. */
+        val ALOUD = """
+        [
+          {"type": "function", "name": "find_telegram_chat", "strict": true,
+           "description": "Finds people and groups in the person's Telegram by name, @username or phone number with country code. Returns their chat_id.",
+           "parameters": {"type": "object", "additionalProperties": false, "required": ["query"],
+             "properties": {"query": {"type": "string", "description": "A name, @username or phone number"}}}},
+          {"type": "function", "name": "prepare_telegram_message", "strict": true,
+           "description": "Holds a Telegram message until the person says yes. It is not sent unless they do.",
+           "parameters": {"type": "object", "additionalProperties": false, "required": ["chat_id", "text", "attach"],
+             "properties": {
+               "chat_id": {"type": "integer", "description": "From find_telegram_chat"},
+               "text": {"type": "string", "description": "The message, written the way the person asked"},
+               "attach": {"type": "boolean", "description": "Always false: there are no attachments on the glasses"}}}}
         ]
         """.trimIndent()
 

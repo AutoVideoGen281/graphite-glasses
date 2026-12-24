@@ -34,17 +34,18 @@ Numbers are little-endian.
 
 | Type | From | Meaning |
 |---|---|---|
-| 1 | Glasses | One piece of the wearer's voice. `k` is the piece, `n` is 0, at most 800 pieces |
+| 1 | Glasses | One piece of the wearer's voice. `k` is the piece, `n` is 0, at most 30,000 pieces (5 minutes) |
 | 2 | Glasses | One piece of a photo. Not used yet |
-| 3 | Phone | One piece of the spoken reply, `k` of `n` |
+| 3 | Phone | One piece of the spoken reply, `k` of `n`. In an open reply, `n` is 0 |
 | 10 | Glasses | "That was everything." `k` is the number of voice pieces, `n` the photo size in bytes, or 0 |
-| 11 | Phone | "Voice piece `k` is missing, send it again" |
+| 11 | Phone | "Voice piece `k` is missing, send it again." Also while the wearer is still talking |
 | 12 | Phone | "Photo piece `k` is missing, send it again" |
 | 13 | Phone | "I have everything" |
-| 14 | Glasses | "Ready for the reply." Repeated until the first piece arrives |
-| 15, 19 | Glasses | "These reply pieces are missing." `n` is the total. If the first content bit is 0, only piece `k` is missing. Otherwise bit `i` means piece `k + i` is missing. Type 19 requests gaps below the highest received piece while data is arriving. Type 15 requests any remaining gaps, including the tail, after a lull |
+| 14 | Glasses | "Ready for the reply." Repeated until the first piece arrives. Content bit 0 set: "I can take an open reply". Bit 1 set as well: "and one of up to 60 seconds" |
+| 15, 19 | Glasses | "These reply pieces are missing." `n` is the total, or 0 while an open reply has no total yet. If the first content bit is 0, only piece `k` is missing. Otherwise bit `i` means piece `k + i` is missing. Type 19 requests gaps below the highest received piece while data is arriving. Type 15 requests any remaining gaps, including the tail, after a lull |
 | 17 | Glasses | "I finished playing" |
 | 18 | Either | "Cancel this turn" |
+| 20 | Phone | "The open reply has `n` pieces." Only in an open reply, after its last piece |
 
 ## Sound
 
@@ -55,11 +56,37 @@ Numbers are little-endian.
 ## One turn
 
 1. The wearer holds the button. The A8 firmware debounces the press, waits for a hold and discards the first eight microphone blocks.
-2. The board streams type 1 while held, then sends type 10 on release or at the 800-block cap. The Mac simulator instead sends audio after release. Short recordings below 15 blocks are canceled.
+2. The board streams type 1 while held, then sends type 10 on release or at the 30,000-block cap (5 minutes). The pretend glasses on the Mac do the same. Short recordings below 15 blocks are canceled.
 3. The phone asks for anything missing (11), then says it has everything (13).
 4. The glasses say they are ready (14).
 5. The phone sends the reply (3) and resends missing pieces when asked (15 or 19).
 6. The glasses play it and say they are done (17). A8 queues playback on release, without a second tap. Even at the cap it waits for release. It can start with at least 65 contiguous blocks, no known gap and enough estimated buffer for the rest. Shorter answers wait for completion. A missing block pauses further output until repaired. Type 17 marks the end of the firmware playback routine, not a measured acoustic event.
+
+## Open reply
+
+The phone can start sending the reply before it knows how long it is, so the glasses can start speaking while ChatGPT is still writing. Both sides must support it. Glasses that don't, and phones that don't, keep the steps above unchanged.
+
+1. Glasses that can take an open reply set content bit 0 in every type 14. Older glasses send 0 there.
+2. The phone then sends pieces as the sound is made: type 3 with `k` counting from 0 and `n` = 0. Each piece is the same IMA ADPCM block as above. Confirm at least every 200th piece (Android confirms every 20th; on an iPhone that costs a fifth of the speed). There can be pauses between pieces while the phone makes more sound.
+3. After the last piece the phone sends type 20 with `n` = the number of pieces, confirmed. From then on it is a normal reply of `n` pieces. Pieces sent again keep `n` = 0.
+4. While there is no total, type 19 works as above with `n` = 0. After a lull the glasses send type 15 with `n` = 0, `k` = the first piece they don't have, and the gaps below the highest piece they have. The phone sends again any listed piece it has already sent, and type 20 again if the reply has ended. If the first content bit is 0 and `k` hasn't been sent yet, there is nothing to send.
+5. The glasses may start playing once they have at least 65 pieces in a row with no gap, and enough of them to cover what a full 60 s reply would still be short of if the rest came 10% slower than these did. When pieces take up to 9 ms each, that is 65 pieces. At 10 ms, as fast as they play, it is about 5.5 s of sound. After type 20 they use the rule in step 6 of One turn. If playback reaches a piece that hasn't arrived, it pauses until it has 40 pieces (0.4 s) in a row ahead, or the whole reply.
+6. The glasses ignore type 20 when `n` is 0, above their longest reply, or not above the highest piece they already have, and ignore pieces with `n` > 0 in an open reply.
+
+## How long a turn can be
+
+| | Longest | Older boards (revision 1.2.1, or before 23 December 2026) |
+|---|---|---|
+| Voice | 30,000 pieces, 5 minutes | 800 pieces, 8 s |
+| Open reply | 6000 pieces, 60 s | 1200 pieces, 12 s |
+| Reply with its total in every piece | 1200 pieces, 12 s | 1200 pieces, 12 s |
+
+- The phone sends more than 1200 pieces only when content bits 0 and 1 are both set in type 14. So older boards keep working with a newer phone.
+- The glasses can't know how much voice the phone takes. A board with the 5 minute limit needs an app from 23 December 2026 or later: an older app never accepts a question longer than 8 s.
+- **Repairs while talking.** Voice pieces arrive in order, so a gap below the newest piece is a lost piece. The phone asks for it with type 11 straight away, one gap at a time, and again if it hasn't come 25 pieces later. The glasses send it between two new pieces. A board that ignores type 11 while recording still works: the phone asks again after type 10.
+- After type 10 the phone answers each repaired piece with the next type 11, or with type 13 when nothing is missing, without waiting for another type 10.
+- The glasses keep the whole question in memory until the phone has it: 30,000 pieces of 83 bytes is 2.5 MB. The answer uses the same memory after that.
+- Timeouts count from the last progress, not from the start of the turn. The glasses give up after 90 s without the first reply piece, or 30 s without a new piece or a played one after that. Recording ends by itself at the cap. After type 10 the glasses give up 30 s after the last new voice piece was asked for. The phone gives up 180 s after the first sound was made.
 
 ## Rules when something goes wrong
 
@@ -86,7 +113,7 @@ Galaxy S25 Ultra, iPhone 15 Pro Max and the pretend glasses on a Mac, 2026-12-20
 
 The first iPhone version sent a confirmed message whenever `canSendWriteWithoutResponse` was false. Now it sends the piece anyway and waits up to 0.1 s for `peripheralIsReady`.
 
-The pretend glasses send the voice after the button is released, which took 1.4 s (iPhone 1.9 s) for 3 seconds of voice and 3.7 s (iPhone 5.0 s) for 8 seconds. The real glasses should send it while the person is still talking.
+On that day the pretend glasses still sent the voice after the button was released, which took 1.4 s (iPhone 1.9 s) for 3 seconds of voice and 3.7 s (iPhone 5.0 s) for 8 seconds. Since 22 December they send it while the person is still talking, like the real board.
 
 These times leave out the AI, the speaker and the real board.
 

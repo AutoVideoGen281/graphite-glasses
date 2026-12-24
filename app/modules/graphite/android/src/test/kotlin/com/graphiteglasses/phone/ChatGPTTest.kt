@@ -88,6 +88,28 @@ class ChatGPTTest {
         }
     }
 
+    private fun asked(path: String = "/v1/responses") = org.json.JSONArray(URL("$base/log").readText()).let { a -> (0 until a.length()).count { a.getString(it) == path } }
+
+    @Test fun aLostConnectionIsTriedAgainOnce() {
+        signIn()
+        mode("mute=1"); assertTrue(ask().startsWith("You said")); assertEquals(2, asked())
+        mode("mute=9"); fails(Kind.OFFLINE) { ask() }; assertEquals(2, asked())
+        mode("cut=1"); fails(Kind.OFFLINE) { ask() }; assertEquals("it had already said something", 1, asked())
+        mode("mute=9")
+        val stop = ChatGPT.Stop()
+        thread { Thread.sleep(500); stop.stop() }
+        try { gpt.ask(listOf(ChatGPT.Message("user", "Hi")), stop) {}; fail("it went on") } catch (e: CancellationException) { }
+        assertEquals(1, asked())
+    }
+
+    @Test fun theConnectionOpensEarly() {
+        gpt.warm(); assertEquals("signed out", 0, asked("/v1/models"))
+        signIn(); mode()
+        val early = ChatGPT(store, places)
+        early.warm(); early.warm(); assertEquals("once while the wearer talks", 1, asked("/v1/models"))
+        assertTrue(ask(g = early).startsWith("You said")); assertEquals("the question goes straight out", 1, asked("/v1/models"))
+    }
+
     @Test fun answersCanBeStopped() {
         signIn(); mode("slow=0.3")
         val stop = ChatGPT.Stop()

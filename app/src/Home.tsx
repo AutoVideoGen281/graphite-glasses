@@ -8,6 +8,7 @@ import { BAR, Frost, Icon, Ping, Text, useFit, useLook } from './look';
 import { useGlasses } from './Pairing';
 import { Stage } from './Setup';
 import { Place } from './setup-parts';
+import { useSpeech } from './speech';
 import { charge, chargeLength, lensLeft, lensRight, panel } from './shapes';
 
 // Placeholders until the glasses send their battery and their photos.
@@ -22,7 +23,7 @@ const PHOTOS = [
   { source: require('../assets/photos/coffee.webp'), label: 'Cup of black coffee on a green table', y: 0.42 },
 ];
 
-const says = ({ state, problem }: Glasses) =>
+export const says = ({ state, problem }: Glasses) =>
   state === 'connected' ? 'Connected' : state === 'connecting' ? 'Connecting' : state === 'looking' ? 'Looking for your glasses'
     : state === 'blocked' ? 'Bluetooth isn’t allowed' : problem ?? 'Not connected';
 
@@ -30,6 +31,9 @@ export function Home({ onAsk, onSettings }: { onAsk: () => void; onSettings: () 
   const l = useLook();
   const { s, top, bottom, width } = useFit();
   const glasses = useGlasses();
+  const { hearing } = useSpeech();
+  // Connected glasses still can't hear until the phone has what understands speech.
+  const deaf = glasses.state === 'connected' && hearing && hearing.state !== 'ready';
   const x = 333.8 * s;
   const y = 205.5 * s;
   return (
@@ -45,7 +49,7 @@ export function Home({ onAsk, onSettings }: { onAsk: () => void; onSettings: () 
             <Icon name="settings" />
           </Pressable>
           <LinearGradient colors={[l.clear, l.ink]} style={{ position: 'absolute', left: x - 0.5, top: 138 * s, width: 1, height: y - 138 * s - 8 }} />
-          <View accessibilityLiveRegion="polite" style={{ position: 'absolute', right: 40 * s, top: 112 * s }}><Text size={14} weight={500} line={1.35}>{says(glasses)}</Text></View>
+          <View accessibilityLiveRegion="polite" style={{ position: 'absolute', right: 40 * s, top: 112 * s }}><Text size={14} weight={500} line={1.35}>{!deaf ? says(glasses) : hearing.state === 'loading' ? `Learning to hear you, ${Math.floor(hearing.done * 100)}%` : 'Can’t hear you yet. See Settings'}</Text></View>
           {glasses.state === 'connected' && <Ping x={x} y={y} r={10} />}
           <Battery />
         </View>

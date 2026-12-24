@@ -8,7 +8,11 @@ final class Glasses {
     private(set) var problem: String?
     var onChange: (() -> Void)?
 
+    private let voice: Voice
+
     private var connection: GlassesConnection?
+
+    init(voice: Voice) { self.voice = voice }
     private var wanted = false
     /// False until iOS says Bluetooth is on and the person has allowed it.
     private var ready = false
@@ -25,8 +29,9 @@ final class Glasses {
         }
         #endif
         if connection == nil {
-            // Until speech works, the glasses' button still plays Lukas's test sound.
-            connection = GlassesConnection(clip: (try? BenchReply())?.samples ?? []) { [weak self] in self?.heard($0) }
+            connection = GlassesConnection(stream: { [voice] in voice.answer($0, reply: $1) }) { [weak self] in self?.heard($0) }
+            connection?.onTalking = { [voice] in voice.wake() }
+            connection?.onVoice = { [voice] in voice.listen($0) }
         }
         look()
     }
@@ -69,7 +74,7 @@ final class Glasses {
             guard state == .connecting || state == .connected else { return }
             set(.looking, why)
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.look() }
-        case .turn: break
+        case .turn(let e): if e == .canceled { voice.cancel() }
         }
     }
 }

@@ -30,6 +30,39 @@ For the host regression suite, use Swift, a C++17 compiler and Python 3. For bot
 
 Omit --android for Swift only. The host driver replaces Arduino peripherals, Bluetooth callbacks and time. It runs the sketch and each app's PhoneLink in separate processes and compares the exact reply bytes with [the reference](../protocol/test-frames.bin). The harness supplies acknowledgement events. It does not test real CoreBluetooth or Android GATT scheduling, notifications while locked, OS permissions, or the speakers.
 
+## Open reply • 21 December 2026
+
+The board can now start speaking before the phone knows how long the answer is, so the answer plays while ChatGPT is still writing it. The rules are in [the protocol](../protocol/BLUETOOTH.md#open-reply):
+
+- READY says the board can take an open reply.
+- The phone sends pieces with `n` = 0, then type 20 with the total.
+- Playback starts with 65 pieces in a row that arrived at least as fast as they play. Otherwise it waits for the total.
+- When playback runs dry, it waits for 40 pieces (0.4 s) before going on.
+
+Build with `-DGRAPHITE_OPEN_REPLY=0` for a board that behaves exactly like revision 1.2.1. The host suite runs both boards against both phone links. The smoke test adds four open-reply checks. Not yet measured on hardware. Details are in [the voice report](../docs/voice-report.md).
+
+If `kotlinc` isn't installed, the Android half of the suite can use the Kotlin compiler Gradle already downloaded, or `brew install kotlin`.
+
+## Longer turns • 23 December 2026
+
+A question can be 5 minutes (it was 8 seconds) and an answer 60 seconds (it was 12). There are no new messages. [How long a turn can be](../protocol/BLUETOOTH.md#how-long-a-turn-can-be) has the rules.
+
+- `Wire.h`: `ASK` is 30,000 and `SAY` is 6000 pieces. A `GRAPHITE_OPEN_REPLY=0` board keeps 800 and 1200.
+- READY sets content bits 0 and 1 (the value 3). Without bit 1, the phone never sends more than 12 seconds.
+- The question stays in PSRAM until the phone has it: 30,000 × 83 bytes is 2.5 MB. The answer uses the same memory after that. `forget4` clears only what was used.
+- Type 11 now also works while recording, so lost voice is repaired between two new blocks and doesn't pile up until the end.
+- The old 20-second limits on recording and playing would have cut long turns. Now recording may take 5 seconds longer than the cap, the upload is given up 30 seconds after the last new block was asked for, and playback 30 seconds after the last new or played block.
+- `canStart5`: on a connection that is barely fast enough, the board no longer waits for the whole answer. It starts once the blocks in hand cover what a 60-second answer would lack if the rest came 10% slower: 65 blocks up to 9 ms each, about 5.5 seconds of sound at 10 ms each. An iPhone answer once started 50 seconds late because of this.
+- The iPhone now confirms every 200th block instead of every 20th. Android is unchanged.
+
+The host suite records to the 5-minute cap, repairs lost voice while recording, plays a full 60-second answer with one lost piece, and checks both boards against both phone links. **Not yet compiled for the ESP32 or run on a board.** Please check:
+
+- The build fits, and `ps_calloc` gets its 2.5 MB next to everything else.
+- Sending a block again while recording doesn't lose microphone sound. It relies on the I²S buffer holding the next 10 ms.
+- Clearing up to 2.5 MB after a very long question, when the phone accepts it, doesn't upset Bluetooth.
+- Up to 200 blocks without a confirmation from an iPhone all arrive. Any that don't are asked for again.
+- What a long recording and a minute of sound do to the battery and the amplifier.
+
 ## Phase 1 verification • 20 December 2026
 
 - Both phone implementations matched all 166 reference packets and requested acknowledgement for every twentieth sequential packet and the last packet. The tests check each received microphone block's starting sample and require the decoded test reply to exceed 15 dB signal-to-noise against the fixture.

@@ -101,15 +101,27 @@ class Bench:
         self.peer("connect")
 
 
-def run(b):
+def run(b, open_reply):
     b.start()
     assert b.id == 22
     b.finish()
     packets = [(p, ack) for p, ack in b.writes if p[1] == 3]
     assert b.played == 1 and b.samples > 0
-    assert b"".join(p for p, _ in packets) == Path("protocol/test-frames.bin").read_bytes()
-    assert [i for i, (_, ack) in enumerate(packets, 1) if ack] == list(range(20, 161, 20)) + [166]
-    print("PASS live uplink before release, 166 exact reply packets, confirmation cadence and playback")
+    reference = Path("protocol/test-frames.bin").read_bytes()
+    if open_reply:
+        # The same sound, piece by piece with n = 0, then the total.
+        ref = [reference[i:i + 97] for i in range(0, len(reference), 97)]
+        assert [p[6:8] for p, _ in packets] == [r[6:8] for r in ref]
+        assert all(p[8:10] == bytes(2) and p[10:93] == r[10:93] for (p, _), r in zip(packets, ref))
+        ends = [(p, ack) for p, ack in b.writes if p[1] == 20]
+        assert len(ends) == 1 and int.from_bytes(ends[0][0][8:10], "little") == 166 and ends[0][1]
+        assert [i for i, (_, ack) in enumerate(packets, 1) if ack] in (list(range(20, 161, 20)), [])
+        print("PASS open reply: the same 166 sound pieces with n = 0, then the total, confirmation cadence and playback")
+    else:
+        assert b"".join(p for p, _ in packets) == reference
+        # Android confirms every 20th piece, the iPhone every 200th, and both the last one.
+        assert [i for i, (_, ack) in enumerate(packets, 1) if ack] in (list(range(20, 161, 20)) + [166], [166])
+        print("PASS live uplink before release, 166 exact reply packets, confirmation cadence and playback")
     b.events.clear()
     b.start(lambda p: p[1] == 1 and p[6] == 4)
     b.finish([12, 165])
@@ -142,7 +154,7 @@ def run(b):
     b.board_step("cancel", lambda p: p[1] == 18)
     assert b.idle and b.turn == old and b.pending[1] == 13
     b.peer(frame(10, old+1, 0))
-    b.peer(frame(1, old+1, 800))
+    b.peer(frame(1, old+1, 30000))
     assert b.turn == old
     b.start()
     b.peer(frame(17, old))
@@ -169,13 +181,14 @@ def run(b):
     b.board_step("release")
     assert b.turn == 0 and b.idle and not b.output
     b.board_step("cap")
-    assert b.blocks == 800
+    cap = 30000 if open_reply else 800
+    assert b.blocks == cap
     for _ in range(170):
         b.advance()
-    assert b.samples == 128000 and not b.output
+    assert b.samples == cap * 160 and not b.output
     b.board_step("release")
     b.finish()
-    print("PASS microphone failure and eight-second cap with release interlock")
+    print(f"PASS microphone failure and {cap // 100}-second cap with release interlock")
     start = b.played
     for _ in range(30):
         b.start()
@@ -188,5 +201,9 @@ def process(args):
     return subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 
 
-with process([sys.argv[1], sys.argv[-1]]) as board, process(sys.argv[2:]) as phone:
-    run(Bench(board, phone))
+args = sys.argv[1:]
+open_reply = args[0] == "--open"
+if open_reply:
+    args = args[1:]
+with process([args[0], args[-1]]) as board, process(args[1:]) as phone:
+    run(Bench(board, phone), open_reply)

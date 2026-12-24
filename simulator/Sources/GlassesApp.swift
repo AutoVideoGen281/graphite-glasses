@@ -6,6 +6,7 @@ enum Entry {
     static func main() {
         if CommandLine.arguments.contains("--stdio") { runStdio() }
         if CommandLine.arguments.contains("--bench") { runBench() }
+        if CommandLine.arguments.contains("--speech") { runSpeechCheck() }
         GlassesApp.main()
     }
 }
@@ -13,7 +14,7 @@ enum Entry {
 struct GlassesApp: App {
     @StateObject private var model = GlassesModel()
     var body: some Scene {
-        Window("Pretend glasses", id: "main") { GlassesView(model: model) }
+        Window("Pretend glasses", id: "main") { ModesView(model: model) }
             .windowResizability(.contentSize)
     }
 }
@@ -28,34 +29,73 @@ final class GlassesModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
     private var radio: GlassesRadio?
     private var player: AVAudioPlayer?
     private var pressed = Date()
+    // An open reply plays through this, 10 ms at a time.
+    private let audio = AVAudioEngine()
+    private let node = AVAudioPlayerNode()
+    private let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false)!
 
     init(radio useRadio: Bool = true) {
         super.init()
         engine.onStage = { [weak self] in self?.stage = $0 }
         engine.report = { [weak self] in self?.last = $0 }
         engine.play = { [weak self] in self?.play($0) }
-        engine.stopSound = { [weak self] in self?.player?.stop(); self?.player = nil }
+        engine.stopSound = { [weak self] in self?.player?.stop(); self?.player = nil; self?.node.stop() }
+        // Like the real glasses, the voice goes out while the button is held.
+        mic.onSound = { [engine] in engine.talk($0) }
+        audio.attach(node)
+        audio.connect(node, to: audio.mainMixerNode, format: format)
+        engine.begin = { [weak self] in self?.beginStream() }
+        engine.feed = { [weak self] in self?.feed($0) }
+        // Ask for the microphone now, so the first press already records.
         if useRadio {
+            Microphone.ask()
             radio = GlassesRadio(engine: engine) { [weak self] text, up in
                 self?.link = text
                 self?.connected = up
+                self?.listen()
             }
         }
     }
 
     func setPower(_ on: Bool) { power = on; last = ""; radio?.setPower(on) }
-    func press() { guard connected else { return }; last = ""; pressed = Date(); engine.press() }
-
-    /// Sends silence as long as the button was held. The real glasses send the microphone.
-    func release() {
-        let seconds = min(8, max(0.2, Date().timeIntervalSince(pressed)))
-        engine.release(voice: [Int16](repeating: 0, count: Int(seconds * 16000)))
+    func press() {
+        guard connected else { return }
+        last = ""
+        pressed = Date()
+        engine.press()
+        mic.press()
     }
+
+    /// Sends what the Mac's microphone heard while the button was held, or silence without a microphone.
+    func release() {
+        let seconds = min(300, max(0.2, Date().timeIntervalSince(pressed)))
+        mic.release { [engine] in engine.release(voice: $0 != nil ? [] : [Int16](repeating: 0, count: Int(seconds * 16000))) }
+    }
+
+    /// The microphone is on while the glasses are connected and on screen.
+    private let mic = Microphone()
+    var watching = true { didSet { listen() } }
+    private func listen() { if connected, watching { mic.open() } else { mic.close() } }
 
     private func play(_ pcm: [Int16]) {
         player = try? AVAudioPlayer(data: wav(pcm))
         player?.delegate = self
         if player?.play() != true { last = "This Mac couldn't play the sound"; engine.cancel() }
+    }
+
+    private func beginStream() {
+        do { try audio.start() } catch { last = "This Mac couldn't play the sound"; engine.cancel(); return }
+        node.stop()
+        // A little silence first, so the sound never runs ahead of the pieces.
+        feed([Int16](repeating: 0, count: 1600))
+        node.play()
+    }
+
+    private func feed(_ pcm: [Int16]) {
+        guard let b = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(pcm.count)) else { return }
+        b.frameLength = b.frameCapacity
+        for (i, s) in pcm.enumerated() { b.floatChannelData![0][i] = Float(s) / 32768 }
+        node.scheduleBuffer(b)
     }
 
     func audioPlayerDidFinishPlaying(_ p: AVAudioPlayer, successfully: Bool) {
@@ -64,9 +104,9 @@ final class GlassesModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
 }
 
 /// The test clip is recorded very quietly for the glasses' amplifier, so the Mac makes it louder.
-func wav(_ pcm: [Int16]) -> Data {
+func wav(_ pcm: [Int16], louder: Bool = true) -> Data {
     let peak = pcm.map { abs(Int($0)) }.max() ?? 0
-    let gain = peak == 0 ? 1 : min(12, 20000 / Double(peak))
+    let gain = peak == 0 || !louder ? 1 : min(12, 20000 / Double(peak))
     var d = Data()
     func put<T: FixedWidthInteger>(_ v: T) { withUnsafeBytes(of: v.littleEndian) { d.append(contentsOf: $0) } }
     let bytes = UInt32(pcm.count * 2)
@@ -130,6 +170,11 @@ func runStdio() -> Never {
         print("PLAY \(pcm.count)")
         DispatchQueue.main.async { engine.soundFinished() }
     }
+    // An open reply plays in real time. Its length is printed when it ends.
+    var streamed = 0
+    engine.begin = { streamed = 0 }
+    engine.feed = { streamed += $0.count }
+    engine.ended = { print("PLAY \(streamed)") }
     Thread.detachNewThread {
         while let line = readLine() {
             DispatchQueue.main.async {

@@ -1,7 +1,7 @@
 import { BlurView } from 'expo-blur';
 import { ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  Animated, Easing, Platform, Pressable, StyleSheet, Text as RNText, TextProps, TextStyle, useColorScheme, useWindowDimensions, View, ViewStyle,
+  AccessibilityInfo, Animated, Appearance, Easing, Platform, Pressable, StyleSheet, Text as RNText, TextProps, TextStyle, useColorScheme, useWindowDimensions, View, ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Path } from 'react-native-svg';
@@ -14,6 +14,8 @@ const black = {
   glass: 'rgba(38,39,41,.72)', solid: '#1d1e1f', badge: '#3a3c3f', line: 'rgba(255,255,255,.16)', word: '#f4f5f6',
   start: require('../assets/glasses/start-black.webp'), gpt: require('../assets/glasses/gpt-black.webp'), wait: require('../assets/glasses/wait-black.webp'),
   lost: require('../assets/glasses/lost-black.webp'), home: require('../assets/glasses/home-black.webp'), spin: require('../assets/glasses/spin-black.mp4'),
+  rest: require('../assets/glasses/rest-black.webp'), restLit: require('../assets/glasses/rest-lit-black.webp'),
+  turnFast: require('../assets/glasses/turn-fast-black.webp'), turnSlow: require('../assets/glasses/turn-slow-black.webp'),
 };
 export type Look = typeof black;
 const white: Look = {
@@ -21,6 +23,8 @@ const white: Look = {
   glass: 'rgba(255,255,255,.72)', solid: '#f6f7f7', badge: '#dfe1e4', line: 'rgba(16,17,19,.12)', word: '#d3d6d9',
   start: require('../assets/glasses/start-white.webp'), gpt: require('../assets/glasses/gpt-white.webp'), wait: require('../assets/glasses/wait-white.webp'),
   lost: require('../assets/glasses/lost-white.webp'), home: require('../assets/glasses/home-white.webp'), spin: require('../assets/glasses/spin-white.mp4'),
+  rest: require('../assets/glasses/rest-white.webp'), restLit: require('../assets/glasses/rest-lit-white.webp'),
+  turnFast: require('../assets/glasses/turn-fast-white.webp'), turnSlow: require('../assets/glasses/turn-slow-white.webp'),
 };
 /** The look picked in Settings. Light and Dark are used as picked: on Android, React Native can come back
  * with the phone's look after the screen is closed and opened again, so only Same as phone asks the phone. */
@@ -117,12 +121,10 @@ const lines = {
   chats: 'M5 7.5h14M5 12h14M5 16.5h8.5',
   check: 'M6.5 12.5l3.8 3.8 7.2-8',
   minus: 'M7.5 12h9',
-  sun: 'M8.2 12a3.8 3.8 0 1 0 7.6 0a3.8 3.8 0 1 0-7.6 0M12 3.5v1.8M12 18.7v1.8M3.5 12h1.8M18.7 12h1.8M6 6l1.3 1.3M16.7 16.7L18 18M6 18l1.3-1.3M16.7 7.3L18 6',
-  moon: 'M19.6 14.3A8 8 0 1 1 9.7 4.4a6.4 6.4 0 0 0 9.9 9.9Z',
-  phone: 'M8.5 3.5h7a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2ZM10.8 17.6h2.4',
   next: 'M9.5 5.5L16 12l-6.5 6.5',
   close: 'M7.5 7.5l9 9M16.5 7.5l-9 9',
   play: 'M9.5 7.8v8.4l6.8-4.2Z',
+  stop: 'M8.6 8.6h6.8v6.8H8.6Z',
   /** A paper plane, for messages. */
   plane: 'M20.5 3.8L3.6 10.6l6.1 2.3M20.5 3.8l-3.2 15.8-7.6-6.7M20.5 3.8L9.7 12.9v5.6l3-3.1',
 };
@@ -183,13 +185,51 @@ export function FadeIn({ children, style, ms = 420, delay = 0 }: { children?: Re
   return <Animated.View style={[style, { opacity: v }]}>{children}</Animated.View>;
 }
 
+type Spread = { x: number; y: number; color: string; apply: () => void };
+let startSpread: ((s?: Spread) => void) | undefined;
+/** Changes the look by letting the new colour spread over the screen from one point. */
+export function spreadLook(c: 'system' | 'light' | 'dark', x: number, y: number, apply: () => void) {
+  const now = (chosen === 'system' ? Appearance.getColorScheme() : chosen) === 'light' ? 'light' : 'dark';
+  // What the phone uses is only known once it is asked, so Same as phone fades instead.
+  if (c === 'system' || c === now || !startSpread) { startSpread?.(); apply(); return; }
+  AccessibilityInfo.isReduceMotionEnabled().then((still) => {
+    if (still) apply(); else startSpread?.({ x, y, color: (c === 'light' ? white : black).bg, apply });
+  });
+}
+
 /** When the phone or the person changes between light and dark, the old colour fades away. */
 export function LookFade() {
   const { bg } = useLook();
   const last = useRef(bg);
   const [from, setFrom] = useState<string>();
-  if (last.current !== bg) { setFrom(last.current); last.current = bg; }
+  const [spread, setSpread] = useState<Spread>();
+  useEffect(() => { startSpread = setSpread; return () => { startSpread = undefined; }; }, []);
+  if (last.current !== bg) { if (!spread) setFrom(last.current); last.current = bg; }
+  if (spread) return <Spreading key={`${spread.color}${spread.x}`} {...spread} onDone={() => setSpread(undefined)} />;
   return from ? <FadeOut key={from} color={from} onDone={() => setFrom(undefined)} /> : null;
+}
+function Spreading({ x, y, color, apply, onDone }: Spread & { onDone: () => void }) {
+  const { width, height } = useWindowDimensions();
+  const r = Math.hypot(Math.max(x, width - x), Math.max(y, height - y)) + 40;
+  const size = useRef(new Animated.Value(0)).current;
+  const cover = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    const a = Animated.timing(size, { toValue: 1, duration: 460, easing: Easing.bezier(0.5, 0, 0.6, 1), useNativeDriver: true });
+    let b: Animated.CompositeAnimation | undefined;
+    a.start(({ finished }) => {
+      if (!finished) return;
+      apply();
+      b = Animated.timing(cover, { toValue: 0, duration: 420, delay: 60, easing: out, useNativeDriver: true });
+      b.start((end) => end.finished && onDone());
+    });
+    return () => { a.stop(); b?.stop(); };
+  }, []);
+  return (
+    <Animated.View pointerEvents="none" style={{
+      position: 'absolute', left: x - r, top: y - r, width: 2 * r, height: 2 * r, borderRadius: r, backgroundColor: color,
+      opacity: cover, transform: [{ scale: size.interpolate({ inputRange: [0, 1], outputRange: [0.001, 1] }) }],
+    }} />
+  );
 }
 function FadeOut({ color, onDone }: { color: string; onDone: () => void }) {
   const v = useRef(new Animated.Value(1)).current;

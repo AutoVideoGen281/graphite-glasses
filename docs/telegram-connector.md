@@ -15,6 +15,10 @@ The assistant can send Telegram messages, with photos and videos, from the perso
 
 Files: `app/modules/graphite/ios/Telegram/` and `app/modules/graphite/android/src/main/kotlin/com/graphiteglasses/phone/telegram/` (the same three files on each side), `app/src/TelegramScreen.tsx`, and the draft card in `app/src/ChatScreen.tsx`.
 
+## By voice, from the glasses
+
+The same tools work from the glasses. ChatGPT prepares the message, the glasses read it back and ask "Should I send it?", and the phone itself checks the next answer: a plain yes sends it, a plain no or anything else drops it. Attachments aren't offered on the glasses. See [Speaking with the glasses](speech.md#connectors-by-voice). Both the chat and the glasses get their tools from `Connectors`, where future connectors plug in.
+
 ## Where TDLib comes from
 
 Telegram publishes TDLib only as source code, so each phone uses a copy compiled on GitHub's public build servers from Telegram's unchanged code:

@@ -18,6 +18,10 @@ final class GlassesConnection: NSObject, CBCentralManagerDelegate, CBPeripheralD
         case turn(PhoneLink.Event)
     }
 
+    /// The wearer started talking.
+    var onTalking: () -> Void { get { link.onTalking } set { link.onTalking = newValue } }
+    var onVoice: ([Int16]) -> Void { get { link.onVoice } set { link.onVoice = newValue } }
+
     private let update: (Update) -> Void
     private var link: PhoneLink!
     private var central: CBCentralManager!
@@ -32,13 +36,19 @@ final class GlassesConnection: NSObject, CBCentralManagerDelegate, CBPeripheralD
     private var looking = false
     private var timers: [String: DispatchWorkItem] = [:]
 
-    init(clip: [Int16], update: @escaping (Update) -> Void) {
+    /// `stream` gets the wearer's voice and gives the sound to play, on the main queue, as it is made.
+    init(stream: @escaping ([Int16], PhoneLink.Reply) -> Void, update: @escaping (Update) -> Void) {
         self.update = update
         super.init()
-        link = PhoneLink(answer: { _ in clip },
+        link = PhoneLink(stream: stream,
                          write: { [weak self] in self?.write($0, confirm: $1) },
                          report: { [weak self] in self?.onTurn($0) })
         central = CBCentralManager(delegate: self, queue: .main)
+    }
+
+    /// `answer` gets the wearer's voice and later, on the main queue, gives the whole sound to play.
+    convenience init(answer: @escaping ([Int16], @escaping ([Int16]) -> Void) -> Void, update: @escaping (Update) -> Void) {
+        self.init(stream: { voice, reply in answer(voice) { reply.add($0); reply.end() } }, update: update)
     }
 
     func startLooking() {
@@ -135,7 +145,8 @@ final class GlassesConnection: NSObject, CBCentralManagerDelegate, CBPeripheralD
 
     private func onTurn(_ event: PhoneLink.Event) {
         stopTimer("turn")
-        if event == .replying { after("turn", 25) { $0.end("That took too long") } }
+        // A minute of sound, on a phone that makes it slowly.
+        if event == .replying { after("turn", 180) { $0.end("That took too long") } }
         update(.turn(event))
     }
 

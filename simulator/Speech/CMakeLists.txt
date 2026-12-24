@@ -1,0 +1,18 @@
+cmake_minimum_required(VERSION 3.22)
+project(speech_engine)
+# The same sherpa-onnx version as the phone apps, on the processor only, like the phones.
+set(VENDOR ${CMAKE_CURRENT_SOURCE_DIR}/../../app/modules/graphite/vendor)
+set(CMAKE_CXX_STANDARD 17)
+foreach(o BUILD_SHARED_LIBS WHISPER_BUILD_TESTS WHISPER_BUILD_EXAMPLES WHISPER_BUILD_SERVER WHISPER_ALL_WARNINGS GGML_METAL GGML_BLAS GGML_OPENMP)
+  set(${o} OFF CACHE BOOL "" FORCE)
+endforeach()
+add_executable(speech-engine engine.cpp)
+# Whisper is no longer in the phone apps. It is here to compare with, if its source is.
+if(EXISTS ${VENDOR}/src/whisper.cpp-1.9.6)
+  add_subdirectory(${VENDOR}/src/whisper.cpp-1.9.6 whisper)
+  target_link_libraries(speech-engine whisper)
+  target_compile_definitions(speech-engine PRIVATE WHISPER)
+endif()
+target_include_directories(speech-engine PRIVATE ${VENDOR}/src/sherpa-onnx-1.13.8/sherpa-onnx/c-api)
+target_link_libraries(speech-engine ${VENDOR}/lab/lib/libsherpa-onnx-c-api.dylib)
+set_target_properties(speech-engine PROPERTIES BUILD_RPATH ${VENDOR}/lab/lib)

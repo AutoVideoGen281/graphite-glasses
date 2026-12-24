@@ -1,11 +1,13 @@
 import Foundation
 
 /// What ChatGPT may do with Telegram: find a chat and prepare a message.
-/// Preparing only shows the message to the person. Sending is up to them, so ChatGPT can't send anything on its own.
+/// Preparing only holds the message for the person. Sending is up to them, so ChatGPT can't send anything on its own:
+/// in the chat they tap Send, and on the glasses (`aloud`) they say yes, which the phone checks itself.
 struct TelegramTools: ChatGPT.Tools {
     let account: TelegramAccount
     /// The photos and videos of the newest question that had any.
     let files: [Attachment]
+    var aloud = false
     let onDraft: @Sendable (Draft) -> Void
 
     static let definitionsJSON = """
@@ -24,13 +26,38 @@ struct TelegramTools: ChatGPT.Tools {
     ]
     """
 
-    var definitions: Data { Data(Self.definitionsJSON.utf8) }
+    /// On the glasses: no attachments, and a spoken yes instead of Send.
+    static let aloudJSON = """
+    [
+      {"type": "function", "name": "find_telegram_chat", "strict": true,
+       "description": "Finds people and groups in the person's Telegram by name, @username or phone number with country code. Returns their chat_id.",
+       "parameters": {"type": "object", "additionalProperties": false, "required": ["query"],
+         "properties": {"query": {"type": "string", "description": "A name, @username or phone number"}}}},
+      {"type": "function", "name": "prepare_telegram_message", "strict": true,
+       "description": "Holds a Telegram message until the person says yes. It is not sent unless they do.",
+       "parameters": {"type": "object", "additionalProperties": false, "required": ["chat_id", "text", "attach"],
+         "properties": {
+           "chat_id": {"type": "integer", "description": "From find_telegram_chat"},
+           "text": {"type": "string", "description": "The message, written the way the person asked"},
+           "attach": {"type": "boolean", "description": "Always false: there are no attachments on the glasses"}}}}
+    ]
+    """
+
+    var definitions: Data { Data((aloud ? Self.aloudJSON : Self.definitionsJSON).utf8) }
 
     var guide: String {
-        """
+        let start = """
         The person's Telegram is connected. To message someone, call find_telegram_chat, then prepare_telegram_message with the chat_id. \
         If several chats match and it isn't clear which one they mean, ask them first. \
         Write the message the way they asked, in their words, adding nothing. \
+
+        """
+        if aloud {
+            return start + "They are talking through their glasses. prepare_telegram_message holds the message until they say yes, and the phone asks them. "
+                + "So never ask whether to send before calling it: call prepare_telegram_message first. "
+                + "Then say who it's for and read the message back, and end with exactly: Should I send it? Never say a message was sent."
+        }
+        return start + """
         prepare_telegram_message only shows the message to the person: it is sent when they tap Send. \
         After preparing it, say in one short sentence that it's ready for them to check. Never say a message was sent. \
         \(files.isEmpty ? "They haven't attached any photos or videos." : "They attached \(Self.count(files)) in this chat.")
@@ -68,7 +95,7 @@ struct TelegramTools: ChatGPT.Tools {
                 let draft = Draft(id: UUID().uuidString, chat: chat, text: text, files: attach)
                 onDraft(draft)
                 return Self.json([
-                    "status": "waiting for the person to tap Send", "to": chat.name,
+                    "status": aloud ? "waiting for the person to say yes" : "waiting for the person to tap Send", "to": chat.name,
                     "attached": attach.isEmpty ? "nothing" : Self.count(attach),
                 ])
             default:
